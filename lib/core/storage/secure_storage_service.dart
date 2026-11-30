@@ -55,6 +55,10 @@ class SecureStorageService {
     await _storage.write(key: _keyBaseUrl, value: url);
   }
 
+  Future<void> clearBaseUrl() async {
+    await _storage.delete(key: _keyBaseUrl);
+  }
+
   Future<String> getBaseUrl() async {
     final custom = await _storage.read(key: _keyBaseUrl);
     if (custom != null && custom.trim().isNotEmpty) {
