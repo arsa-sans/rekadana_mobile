@@ -1,16 +1,8 @@
-import 'dart:io';
-import 'package:flutter/foundation.dart';
-
 class ApiEndpoints {
-  // Alamat dasar server dapat disesuaikan pada runtime (misalnya emulator vs perangkat fisik)
-  static String get defaultBaseUrl {
-    if (kIsWeb) return 'http://localhost:3000';
-    if (Platform.isAndroid) {
-      // 10.0.2.2 adalah alias loopback host development pada emulator standar Android
-      return 'http://10.0.2.2:3000';
-    }
-    return 'http://localhost:3000';
-  }
+  static const String productionBaseUrl = 'https://rekadana.vercel.app';
+
+  // Server produksi dipakai sebagai default; bisa diganti lewat pengaturan login saat dev lokal.
+  static String get defaultBaseUrl => productionBaseUrl;
 
   // Endpoint Autentikasi
   static const String register = '/api/v1/auth/register';
