@@ -12,7 +12,7 @@ void main() {
   });
 
   test('defaultBaseUrl points to production Vercel URL', () {
-    expect(ApiEndpoints.defaultBaseUrl, 'https://rekadana.vercel.app');
+    expect(ApiEndpoints.defaultBaseUrl, 'https://reka-dana.vercel.app');
   });
 
   testWidgets('LoginScreen server settings dialog validates, saves, resets, and cancels', (tester) async {
