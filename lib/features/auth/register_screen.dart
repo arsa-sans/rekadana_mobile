@@ -85,22 +85,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    // Identitas Produk RekaDana
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: Container(
+                      child: Image.asset(
+                        'assets/logo.png',
                         height: 56,
                         width: 56,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: AppColors.mint,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.border, width: 1),
-                        ),
-                        child: const Icon(
-                          Icons.account_balance_wallet_outlined,
-                          size: 28,
-                          color: AppColors.forest,
-                        ),
+                        fit: BoxFit.contain,
+                        semanticLabel: 'RekaDana',
                       ),
                     ),
                     const SizedBox(height: 18),
