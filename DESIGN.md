@@ -244,12 +244,17 @@ Ikon yang disetujui per domain:
 
 ## 8. Logo
 
-**Konsep yang ditetapkan pengguna:** simbol geometris yang menggabungkan bentuk huruf R atau D dengan elemen grafis dan alur. Sederhana agar mudah dikenali sebagai favicon, ikon aplikasi Android, dan header dashboard web.
+**Konsep yang ditetapkan pengguna:** simbol geometris yang menggabungkan bentuk huruf R dengan ikon batang grafik keuangan, swoosh, dan latar squircle dengan aksen mint. Sederhana agar mudah dikenali sebagai ikon aplikasi Android dan logo di layar autentikasi.
 
-**Status:** `[LOGO]` — placeholder teks "RekaDana" digunakan sampai logo final tersedia.
-Tidak ada logo yang digenerate AI sebagai versi final (R-23).
+**Status:** ✅ Logo final terpasang.
 
-**Catatan untuk implementasi:** logo yang sudah tampak di konsep (gambar M/huruf abstrak dalam kotak gelap) dapat dijadikan referensi saat mengerjakan asset logo. Konfirmasi dengan pengguna sebelum dipasang sebagai asset final.
+| File | Lokasi | Penggunaan |
+|------|--------|-----------|
+| `logo.png` | `assets/logo.png` | Android mipmap `ic_launcher.png` (semua densitas), login/register screen |
+| `logo_text.png` | `assets/logo_text.png` | Tersedia untuk wordmark di layar lain |
+
+**Android icon:** `logo.png` di-resize ke 48/72/96/144/192px (mdpi–xxxhdpi) via LANCZOS dan menggantikan `ic_launcher.png` di semua folder `mipmap-*`.  
+**Login & Register:** `Image.asset('assets/logo.png')` 56×56px menggantikan `Container` placeholder `Icons.account_balance_wallet_outlined`.
 
 ---
 
