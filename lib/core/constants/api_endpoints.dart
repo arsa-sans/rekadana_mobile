@@ -10,8 +10,15 @@ class ApiEndpoints {
   static const String logout = '/api/v1/auth/logout';
   static const String me = '/api/v1/me';
 
-  // Endpoint Organisasi & Kegiatan
+  // Endpoint Organisasi, Anggota & Kegiatan
   static const String organizations = '/api/v1/organizations';
+  static const String joinOrganization = '/api/v1/organizations/join';
+  static String organizationMembers(String orgId) => '/api/v1/organizations/$orgId/members';
+  static String organizationMember(String orgId, String memberId) =>
+      '/api/v1/organizations/$orgId/members/$memberId';
+  static String organizationInvites(String orgId) => '/api/v1/organizations/$orgId/invites';
+  static String organizationInvite(String orgId, String inviteId) =>
+      '/api/v1/organizations/$orgId/invites/$inviteId';
   static String events(String orgId) => '/api/v1/organizations/$orgId/events';
   static String eventDetail(String eventId) => '/api/v1/events/$eventId';
 
@@ -40,6 +47,9 @@ class ApiEndpoints {
 
   // Endpoint Scenario Lab
   static String budgetScenarios(String eventId) => '/api/v1/events/$eventId/budget-scenarios';
+  static String scenarioDetail(String scenarioId) => '/api/v1/budget-scenarios/$scenarioId';
   static String scenarioItems(String scenarioId) => '/api/v1/budget-scenarios/$scenarioId/items';
+  static String scenarioItem(String scenarioId, String itemId) =>
+      '/api/v1/budget-scenarios/$scenarioId/items/$itemId';
   static String submitScenario(String scenarioId) => '/api/v1/budget-scenarios/$scenarioId/submit';
 }
