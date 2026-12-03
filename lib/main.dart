@@ -5,7 +5,7 @@ import 'core/widgets/state_views.dart';
 import 'features/auth/auth_service.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/models/user_model.dart';
-import 'features/organization/org_selection_screen.dart';
+import 'features/dashboard/main_shell_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -72,7 +72,7 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
 
         final user = snapshot.data;
         if (user != null) {
-          return const OrgSelectionScreen();
+          return const MainShellScreen();
         }
 
         return const LoginScreen();
