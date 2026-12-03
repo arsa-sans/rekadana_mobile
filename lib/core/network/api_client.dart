@@ -23,6 +23,8 @@ class ApiClient {
   static final ApiClient _instance = ApiClient._internal();
   factory ApiClient() => _instance;
 
+  ApiClient.forTesting() : _dio = Dio();
+
   static void Function()? onSessionExpired;
 
   late Dio _dio;
@@ -52,6 +54,11 @@ class ApiClient {
           final token = await _storage.getToken();
           if (token != null && token.isNotEmpty) {
             options.headers['Authorization'] = 'Bearer $token';
+          }
+
+          // Biarkan Dio menentukan Content-Type multipart/form-data beserta boundary-nya.
+          if (options.data is FormData) {
+            options.headers.remove('Content-Type');
           }
 
           return handler.next(options);
@@ -192,6 +199,28 @@ class ApiClient {
     }
   }
 
+  // Helper metode PATCH
+  Future<dynamic> patch(String path, {dynamic data, Map<String, dynamic>? queryParameters}) async {
+    try {
+      final response = await _dio.patch(path, data: data, queryParameters: queryParameters);
+      return response.data;
+    } on DioException catch (e) {
+      if (e.error is ApiException) throw e.error as ApiException;
+      throw ApiException(message: e.message ?? 'Gagal memperbarui data.');
+    }
+  }
+
+  // Helper metode DELETE
+  Future<dynamic> delete(String path, {Map<String, dynamic>? queryParameters}) async {
+    try {
+      final response = await _dio.delete(path, queryParameters: queryParameters);
+      return response.data;
+    } on DioException catch (e) {
+      if (e.error is ApiException) throw e.error as ApiException;
+      throw ApiException(message: e.message ?? 'Gagal menghapus data.');
+    }
+  }
+
   // Helper metode upload multipart
   Future<dynamic> postMultipart(String path, FormData formData, {void Function(int, int)? onSendProgress}) async {
     try {
@@ -223,6 +252,31 @@ class ApiClient {
     } on DioException catch (e) {
       if (e.error is ApiException) throw e.error as ApiException;
       throw ApiException(message: e.message ?? 'Gagal mengunduh file.');
+    }
+  }
+
+  // Mengunduh file biner dari presigned S3 URL tanpa header Authorization Bearer
+  // agar tanda tangan SigV4 pada query string tidak ditolak object storage.
+  Future<List<int>> getExternalBytes(String fullUrl) async {
+    final externalDio = Dio(
+      BaseOptions(
+        connectTimeout: const Duration(seconds: 15),
+        receiveTimeout: const Duration(seconds: 45),
+      ),
+    );
+    try {
+      final response = await externalDio.get<List<int>>(
+        fullUrl,
+        options: Options(responseType: ResponseType.bytes),
+      );
+      return response.data ?? [];
+    } on DioException catch (e) {
+      throw ApiException(
+        message: 'Gagal mengunduh berkas dari penyimpanan (${e.response?.statusCode ?? 'jaringan'}).',
+        statusCode: e.response?.statusCode,
+      );
+    } finally {
+      externalDio.close();
     }
   }
 }
