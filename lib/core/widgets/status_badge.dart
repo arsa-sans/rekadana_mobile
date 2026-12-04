@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../constants/app_colors.dart';
 
 class StatusBadge extends StatelessWidget {
@@ -23,8 +24,8 @@ class StatusBadge extends StatelessWidget {
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(config.icon, size: 14, color: config.textColor),
-            const SizedBox(width: 4),
+            PhosphorIcon(config.icon, size: 14, color: config.textColor),
+            const SizedBox(width: 5),
             Text(
               config.label,
               style: TextStyle(
@@ -44,7 +45,7 @@ class StatusBadge extends StatelessWidget {
       case 'approved':
         return _BadgeConfig(
           label: 'Disetujui',
-          icon: Icons.check_circle_outline,
+          icon: PhosphorIconsBold.checkCircle,
           textColor: AppColors.statusApprovedText,
           backgroundColor: AppColors.statusApprovedBg,
           borderColor: AppColors.statusApprovedBorder,
@@ -53,7 +54,7 @@ class StatusBadge extends StatelessWidget {
       case 'pending':
         return _BadgeConfig(
           label: 'Diajukan',
-          icon: Icons.access_time,
+          icon: PhosphorIconsBold.clock,
           textColor: AppColors.statusSubmittedText,
           backgroundColor: AppColors.statusSubmittedBg,
           borderColor: AppColors.statusSubmittedBorder,
@@ -61,7 +62,7 @@ class StatusBadge extends StatelessWidget {
       case 'rejected':
         return _BadgeConfig(
           label: 'Ditolak',
-          icon: Icons.cancel_outlined,
+          icon: PhosphorIconsBold.xCircle,
           textColor: AppColors.statusRejectedText,
           backgroundColor: AppColors.statusRejectedBg,
           borderColor: AppColors.statusRejectedBorder,
@@ -69,7 +70,7 @@ class StatusBadge extends StatelessWidget {
       case 'paid':
         return _BadgeConfig(
           label: 'Lunas',
-          icon: Icons.task_alt,
+          icon: PhosphorIconsFill.sealCheck,
           textColor: AppColors.statusPaidText,
           backgroundColor: AppColors.statusPaidBg,
           borderColor: AppColors.statusPaidBorder,
@@ -77,7 +78,7 @@ class StatusBadge extends StatelessWidget {
       case 'partially_paid':
         return _BadgeConfig(
           label: 'Dibayar Sebagian',
-          icon: Icons.hourglass_bottom,
+          icon: PhosphorIconsBold.hourglass,
           textColor: AppColors.statusPartialText,
           backgroundColor: AppColors.statusPartialBg,
           borderColor: AppColors.statusPartialBorder,
@@ -85,7 +86,7 @@ class StatusBadge extends StatelessWidget {
       case 'cancelled':
         return _BadgeConfig(
           label: 'Dibatalkan',
-          icon: Icons.block_outlined,
+          icon: PhosphorIconsBold.prohibit,
           textColor: AppColors.statusCancelledText,
           backgroundColor: AppColors.statusCancelledBg,
           borderColor: AppColors.statusCancelledBorder,
@@ -94,7 +95,7 @@ class StatusBadge extends StatelessWidget {
       default:
         return _BadgeConfig(
           label: 'Draf',
-          icon: Icons.edit_note,
+          icon: PhosphorIconsBold.notePencil,
           textColor: AppColors.statusDraftText,
           backgroundColor: AppColors.statusDraftBg,
           borderColor: AppColors.statusDraftBorder,
