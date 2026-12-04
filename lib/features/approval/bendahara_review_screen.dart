@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
@@ -7,6 +8,8 @@ import '../../core/utils/date_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
 import '../../core/widgets/rejection_reason_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/status_badge.dart';
 import '../expenses/expense_detail_screen.dart';
@@ -86,7 +89,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
 
   Future<void> _openDetail(ExpenseRequestModel request) async {
     final changed = await Navigator.of(context).push<bool>(
-      MaterialPageRoute(
+      SmoothPageRoute(
         builder: (_) => ExpenseDetailScreen(
           expense: request,
           organization: widget.organization,
@@ -176,6 +179,11 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final pendingList = _allRequests.where((r) => r.isPending).toList();
+    final readyToPayList = _allRequests
+        .where((r) => r.isApproved || r.isPartiallyPaid)
+        .toList();
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -190,18 +198,30 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
           appBar: AppBar(
             title: const Text('Review & Pencairan Kas'),
             leading: IconButton(
-              icon: const Icon(Icons.arrow_back),
+              icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft),
               tooltip: 'Kembali',
               onPressed: () => Navigator.of(context).pop(_hasMutated),
             ),
-            bottom: const TabBar(
+            bottom: TabBar(
               labelColor: AppColors.forest,
               unselectedLabelColor: AppColors.textSecondary,
               indicatorColor: AppColors.growth,
               tabs: [
-                Tab(text: 'Menunggu'),
-                Tab(text: 'Siap Bayar'),
-                Tab(text: 'Riwayat'),
+                Tab(
+                  text: _isLoading
+                      ? 'Menunggu'
+                      : 'Menunggu (${pendingList.length})',
+                ),
+                Tab(
+                  text: _isLoading
+                      ? 'Siap Bayar'
+                      : 'Siap Bayar (${readyToPayList.length})',
+                ),
+                Tab(
+                  text: _isLoading
+                      ? 'Riwayat'
+                      : 'Riwayat (${_allRequests.length})',
+                ),
               ],
             ),
           ),
@@ -209,7 +229,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
             child: RefreshIndicator(
               onRefresh: _fetchRequests,
               color: AppColors.forest,
-              child: _buildBody(),
+              child: _buildBody(pendingList, readyToPayList),
             ),
           ),
         ),
@@ -217,9 +237,15 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     );
   }
 
-  Widget _buildBody() {
+  Widget _buildBody(
+    List<ExpenseRequestModel> pendingList,
+    List<ExpenseRequestModel> readyToPayList,
+  ) {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat data pengajuan pengeluaran...');
+      return const SingleChildScrollView(
+        padding: EdgeInsets.all(16),
+        child: ListCardSkeleton(itemCount: 3),
+      );
     }
 
     if (_errorMessage != null) {
@@ -228,11 +254,6 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
         onRetry: _fetchRequests,
       );
     }
-
-    final pendingList = _allRequests.where((r) => r.isPending).toList();
-    final readyToPayList = _allRequests
-        .where((r) => r.isApproved || r.isPartiallyPaid)
-        .toList();
 
     return TabBarView(
       children: [
@@ -246,7 +267,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
   Widget _buildPendingTab(List<ExpenseRequestModel> pendingList) {
     if (pendingList.isEmpty) {
       return const EmptyStateView(
-        icon: Icons.check_circle_outline,
+        icon: PhosphorIconsDuotone.sealCheck,
         title: 'Semua Pengajuan Telah Direview',
         description: 'Tidak ada pengajuan kebutuhan lapangan yang sedang menunggu persetujuan.',
       );
@@ -255,14 +276,17 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     return ListView.builder(
       padding: const EdgeInsets.all(16.0),
       itemCount: pendingList.length,
-      itemBuilder: (ctx, index) => _buildReviewCard(pendingList[index]),
+      itemBuilder: (ctx, index) => StaggeredEntrance(
+        index: index,
+        child: _buildReviewCard(pendingList[index]),
+      ),
     );
   }
 
   Widget _buildPayableTab(List<ExpenseRequestModel> payableList) {
     if (payableList.isEmpty) {
       return const EmptyStateView(
-        icon: Icons.payments_outlined,
+        icon: PhosphorIconsDuotone.moneyWavy,
         title: 'Tidak Ada Tagihan Menunggu Pencairan',
         description: 'Pengeluaran yang sudah disetujui dan belum lunas akan muncul di sini.',
       );
@@ -271,14 +295,17 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     return ListView.builder(
       padding: const EdgeInsets.all(16.0),
       itemCount: payableList.length,
-      itemBuilder: (ctx, index) => _buildPayableCard(payableList[index]),
+      itemBuilder: (ctx, index) => StaggeredEntrance(
+        index: index,
+        child: _buildPayableCard(payableList[index]),
+      ),
     );
   }
 
   Widget _buildAllTab(List<ExpenseRequestModel> allList) {
     if (allList.isEmpty) {
       return const EmptyStateView(
-        icon: Icons.receipt_long_outlined,
+        icon: PhosphorIconsDuotone.receipt,
         title: 'Belum Ada Riwayat',
         description: 'Belum ada transaksi pengeluaran yang tercatat untuk kegiatan ini.',
       );
@@ -287,7 +314,10 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     return ListView.builder(
       padding: const EdgeInsets.all(16.0),
       itemCount: allList.length,
-      itemBuilder: (ctx, index) => _buildHistoryCard(allList[index]),
+      itemBuilder: (ctx, index) => StaggeredEntrance(
+        index: index,
+        child: _buildHistoryCard(allList[index]),
+      ),
     );
   }
 
@@ -375,17 +405,27 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
               ),
 
               const SizedBox(height: 10),
-              const Row(
+              Row(
                 children: [
-                  Icon(Icons.receipt_outlined, size: 15, color: AppColors.forest),
-                  SizedBox(width: 6),
-                  Expanded(
+                  PhosphorIcon(
+                    PhosphorIconsDuotone.receipt,
+                    size: 16,
+                    color: AppColors.forest,
+                    duotoneSecondaryColor: AppColors.growth,
+                    duotoneSecondaryOpacity: 0.25,
+                  ),
+                  const SizedBox(width: 6),
+                  const Expanded(
                     child: Text(
                       'Ketuk kartu untuk memeriksa lampiran nota dan rincian',
                       style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.forest),
                     ),
                   ),
-                  Icon(Icons.chevron_right, size: 18, color: AppColors.forest),
+                  const PhosphorIcon(
+                    PhosphorIconsRegular.caretRight,
+                    size: 18,
+                    color: AppColors.forest,
+                  ),
                 ],
               ),
 
@@ -400,7 +440,11 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.lock_outlined, size: 16, color: AppColors.statusRejectedText),
+                      PhosphorIcon(
+                        PhosphorIconsDuotone.lock,
+                        size: 16,
+                        color: AppColors.statusRejectedText,
+                      ),
                       SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -482,7 +526,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
               const SizedBox(height: 14),
               AppButton.accent(
                 label: 'Catat Pembayaran',
-                icon: Icons.payments_outlined,
+                icon: PhosphorIconsDuotone.moneyWavy,
                 size: AppButtonSize.compact,
                 fullWidth: true,
                 onPressed: () => _openDetail(request),
