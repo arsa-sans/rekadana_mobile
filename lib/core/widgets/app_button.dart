@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../constants/app_colors.dart';
+import 'reka_motion.dart';
 
 enum AppButtonVariant {
   primary,
@@ -18,7 +21,7 @@ class AppButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool isLoading;
   final bool isOutlined;
-  final IconData? icon;
+  final Object? icon;
   final AppButtonVariant? variant;
   final AppButtonSize size;
   final bool? fullWidth;
@@ -78,6 +81,14 @@ class AppButton extends StatelessWidget {
 
   bool get _isFullWidth => fullWidth ?? !_isCompact;
 
+  VoidCallback? get _wrappedOnPressed {
+    if (isLoading || onPressed == null) return null;
+    return () {
+      HapticFeedback.lightImpact();
+      onPressed!();
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final effectiveVariant = _effectiveVariant;
@@ -91,6 +102,7 @@ class AppButton extends StatelessWidget {
       fontWeight: FontWeight.w600,
     );
     final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(6));
+    final isEnabled = onPressed != null && !isLoading;
 
     if (effectiveVariant == AppButtonVariant.ghost) {
       final fg = foregroundColor ?? AppColors.forest;
@@ -131,10 +143,13 @@ class AppButton extends StatelessWidget {
         }),
       );
 
-      return OutlinedButton(
-        onPressed: isLoading ? null : onPressed,
-        style: style,
-        child: _buildChild(effectiveContentColor),
+      return PressScaleFeedback(
+        enabled: isEnabled,
+        child: OutlinedButton(
+          onPressed: _wrappedOnPressed,
+          style: style,
+          child: _buildChild(effectiveContentColor),
+        ),
       );
     }
 
@@ -177,52 +192,65 @@ class AppButton extends StatelessWidget {
       }),
     );
 
-    return ElevatedButton(
-      onPressed: isLoading ? null : onPressed,
-      style: style,
-      child: _buildChild(effectiveContentColor),
+    return PressScaleFeedback(
+      enabled: isEnabled,
+      child: ElevatedButton(
+        onPressed: _wrappedOnPressed,
+        style: style,
+        child: _buildChild(effectiveContentColor),
+      ),
     );
   }
 
   Widget _buildChild(Color textColor) {
-    if (isLoading) {
-      return Semantics(
-        label: 'Memuat $label',
-        child: SizedBox(
-          height: 18,
-          width: 18,
-          child: CircularProgressIndicator(
-            strokeWidth: 2,
-            valueColor: AlwaysStoppedAnimation<Color>(textColor),
-          ),
-        ),
-      );
-    }
-
-    if (icon != null) {
-      return Row(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Icon(icon, size: _isCompact ? 16 : 18, color: textColor),
-          const SizedBox(width: 8),
-          Flexible(
-            child: Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    final content = isLoading
+        ? Semantics(
+            key: const ValueKey('loading'),
+            label: 'Memuat $label',
+            child: SizedBox(
+              height: 18,
+              width: 18,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                valueColor: AlwaysStoppedAnimation<Color>(textColor),
+              ),
             ),
-          ),
-        ],
-      );
-    }
+          )
+        : icon != null
+            ? Row(
+                key: ValueKey('icon_$label'),
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  PhosphorIcon(
+                    icon!,
+                    size: _isCompact ? 16 : 18,
+                    color: textColor,
+                    duotoneSecondaryColor: textColor,
+                    duotoneSecondaryOpacity: 0.24,
+                  ),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                ],
+              )
+            : Text(
+                label,
+                key: ValueKey('text_$label'),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              );
 
-    return Text(
-      label,
-      textAlign: TextAlign.center,
-      maxLines: 2,
-      overflow: TextOverflow.ellipsis,
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 160),
+      child: content,
     );
   }
 }
