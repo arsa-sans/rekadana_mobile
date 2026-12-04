@@ -4,11 +4,15 @@ class AppColors {
   // Palet DESIGN.md (Forest Green). Jangan gunakan growth (#35B88A) sebagai teks pada latar terang (rasio 2.35:1, gagal WCAG AA).
   static const Color forest = Color(0xFF153D35);
   static const Color forestHover = Color(0xFF1A4D43);
+  static const Color forestDeep = Color(0xFF0F2E28);
   static const Color growth = Color(0xFF35B88A);
   // Hover lebih terang (#45C89A) menjaga kontras 5.70:1 dengan teks forest, karena #2EA87D hanya 4.01:1.
   static const Color growthHover = Color(0xFF45C89A);
   static const Color mint = Color(0xFFEAF5F0);
+  static const Color mintSoft = Color(0xFFF2F9F6);
   static const Color cloud = Color(0xFFF6F8F7);
+  static const Color sage = Color(0xFF5D9284);
+  static const Color amberBright = Color(0xFFF59E0B);
 
   static const Color primary = forest;
   static const Color accent = growth;
@@ -34,7 +38,7 @@ class AppColors {
 
   static const Color textPrimary = forest;
   static const Color textSecondary = Color(0xFF475569);
-  static const Color textMuted = Color(0xFF64748B);
+  static const Color textMuted = Color(0xFF59697C);
   static const Color textInverse = Color(0xFFFFFFFF);
 
   static const Color danger = Color(0xFFDC2626);
