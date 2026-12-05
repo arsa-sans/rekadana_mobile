@@ -1,11 +1,13 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/currency_input_field.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../organization/models/event_model.dart';
 import '../organization/models/organization_model.dart';
 import 'expense_service.dart';
@@ -144,7 +146,12 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                 ),
               ),
               ListTile(
-                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.forest),
+                leading: PhosphorIcon(
+                  PhosphorIconsDuotone.camera,
+                  color: AppColors.forest,
+                  duotoneSecondaryColor: AppColors.growth,
+                  duotoneSecondaryOpacity: 0.25,
+                ),
                 title: const Text('Ambil Foto Kamera'),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -152,7 +159,12 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_outlined, color: AppColors.forest),
+                leading: PhosphorIcon(
+                  PhosphorIconsDuotone.images,
+                  color: AppColors.forest,
+                  duotoneSecondaryColor: AppColors.growth,
+                  duotoneSecondaryOpacity: 0.25,
+                ),
                 title: const Text('Pilih dari Galeri'),
                 onTap: () {
                   Navigator.of(ctx).pop();
@@ -277,6 +289,67 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
     return shouldLeave ?? false;
   }
 
+  Widget _buildSelectedBudgetItemPreview() {
+    BudgetItemModel? item;
+    for (final candidate in _budgetItems) {
+      if (candidate.id == _selectedBudgetItemId) {
+        item = candidate;
+        break;
+      }
+    }
+    if (item == null) return const SizedBox.shrink();
+
+    final remainingDouble = double.tryParse(item.remaining ?? '');
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        decoration: BoxDecoration(
+          color: AppColors.mintSoft,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            PhosphorIcon(
+              PhosphorIconsDuotone.wallet,
+              size: 18,
+              color: AppColors.forest,
+              duotoneSecondaryColor: AppColors.growth,
+              duotoneSecondaryOpacity: 0.25,
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.category != null && item.category!.isNotEmpty
+                        ? '${item.category} · Estimasi ${CurrencyFormatter.format(item.totalEstimatedCost)}'
+                        : 'Estimasi pos: ${CurrencyFormatter.format(item.totalEstimatedCost)}',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.forest,
+                    ),
+                  ),
+                  if (remainingDouble != null)
+                    Text(
+                      'Sisa pagu pos: ${CurrencyFormatter.format(remainingDouble)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.textSecondary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return PopScope(
@@ -304,28 +377,58 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Konteks Kegiatan
-                  Container(
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: AppColors.surface,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.border, width: 1),
-                    ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.event_note, color: AppColors.forest, size: 20),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            widget.event.name,
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w600,
+                  StaggeredEntrance(
+                    index: 0,
+                    child: Container(
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: AppColors.surface,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: AppColors.border, width: 1),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: AppColors.mint,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: PhosphorIcon(
+                              PhosphorIconsDuotone.calendarCheck,
                               color: AppColors.forest,
+                              duotoneSecondaryColor: AppColors.growth,
+                              duotoneSecondaryOpacity: 0.28,
+                              size: 20,
                             ),
                           ),
-                        ),
-                      ],
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Kegiatan Terpilih',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.textMuted,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.event.name,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -412,6 +515,8 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                               });
                             },
                           ),
+                        if (_selectedBudgetItemId != null)
+                          _buildSelectedBudgetItemPreview(),
                         const SizedBox(height: 16),
 
                         AppTextField(
@@ -476,51 +581,70 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                         ),
                         const SizedBox(height: 14),
 
-                        if (_selectedImage == null)
-                          AppButton.ghost(
-                            label: 'Ambil atau Pilih Foto Bukti',
-                            icon: Icons.add_a_photo_outlined,
-                            onPressed: _showImagePickerOptions,
-                          )
-                        else ...[
-                          Stack(
-                            children: [
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: Image.file(
-                                  File(_selectedImage!.path),
-                                  height: 180,
+                        AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 240),
+                          switchInCurve: Curves.easeOutCubic,
+                          switchOutCurve: Curves.easeInCubic,
+                          child: _selectedImage == null
+                              ? SizedBox(
+                                  key: const ValueKey('empty_receipt_btn'),
                                   width: double.infinity,
-                                  fit: BoxFit.cover,
-                                ),
-                              ),
-                              Positioned(
-                                top: 8,
-                                right: 8,
-                                child: IconButton(
-                                  onPressed: () {
-                                    setState(() {
-                                      _selectedImage = null;
-                                    });
-                                  },
-                                  tooltip: 'Hapus foto',
-                                  style: IconButton.styleFrom(
-                                    backgroundColor: AppColors.forest,
-                                    foregroundColor: AppColors.onPrimary,
-                                    minimumSize: const Size(44, 44),
+                                  child: AppButton.ghost(
+                                    label: 'Ambil atau Pilih Foto Bukti',
+                                    icon: PhosphorIconsDuotone.cameraPlus,
+                                    onPressed: _showImagePickerOptions,
                                   ),
-                                  icon: const Icon(Icons.close, size: 18),
+                                )
+                              : Column(
+                                  key: ValueKey(_selectedImage!.path),
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Stack(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(6),
+                                          child: Image.file(
+                                            File(_selectedImage!.path),
+                                            height: 180,
+                                            width: double.infinity,
+                                            fit: BoxFit.cover,
+                                          ),
+                                        ),
+                                        Positioned(
+                                          top: 8,
+                                          right: 8,
+                                          child: IconButton(
+                                            onPressed: () {
+                                              setState(() {
+                                                _selectedImage = null;
+                                              });
+                                            },
+                                            tooltip: 'Hapus foto',
+                                            style: IconButton.styleFrom(
+                                              backgroundColor: AppColors.forest,
+                                              foregroundColor: AppColors.onPrimary,
+                                              minimumSize: const Size(44, 44),
+                                            ),
+                                            icon: const PhosphorIcon(
+                                              PhosphorIconsBold.x,
+                                              size: 18,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 8),
+                                    TextButton.icon(
+                                      onPressed: _showImagePickerOptions,
+                                      icon: const PhosphorIcon(
+                                        PhosphorIconsRegular.arrowsClockwise,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Ganti Foto'),
+                                    ),
+                                  ],
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          TextButton.icon(
-                            onPressed: _showImagePickerOptions,
-                            icon: const Icon(Icons.refresh, size: 18),
-                            label: const Text('Ganti Foto'),
-                          ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
