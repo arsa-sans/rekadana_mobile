@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/status_badge.dart';
 import '../organization/models/event_model.dart';
@@ -16,12 +19,14 @@ class ExpenseListScreen extends StatefulWidget {
   final OrganizationModel organization;
   final EventModel event;
   final List<ExpenseRequestModel>? initialExpenses;
+  final String initialFilter;
 
   const ExpenseListScreen({
     super.key,
     required this.organization,
     required this.event,
     this.initialExpenses,
+    this.initialFilter = 'all',
   });
 
   @override
@@ -34,11 +39,12 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
   List<ExpenseRequestModel> _allExpenses = [];
   bool _isLoading = true;
   String? _errorMessage;
-  String _selectedFilter = 'all'; // 'all', 'submitted', 'approved', 'rejected', 'paid'
+  late String _selectedFilter; // 'all', 'submitted', 'approved', 'rejected', 'paid'
 
   @override
   void initState() {
     super.initState();
+    _selectedFilter = widget.initialFilter;
     if (widget.initialExpenses != null) {
       _allExpenses = widget.initialExpenses!;
       _isLoading = false;
@@ -85,7 +91,7 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
 
   void _navigateToCreate() async {
     final result = await Navigator.of(context).push(
-      MaterialPageRoute(
+      SmoothPageRoute(
         builder: (_) => ExpenseCreateScreen(
           organization: widget.organization,
           event: widget.event,
@@ -103,9 +109,19 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
       backgroundColor: AppColors.cloud,
       appBar: AppBar(
         title: const Text('Daftar Pengeluaran'),
+        leading: IconButton(
+          icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft, size: 22),
+          tooltip: 'Kembali',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.add, color: AppColors.forest),
+            icon: const PhosphorIcon(
+              PhosphorIconsDuotone.plusCircle,
+              color: AppColors.forest,
+              size: 24,
+              duotoneSecondaryColor: AppColors.growth,
+            ),
             tooltip: 'Ajukan Pengeluaran',
             onPressed: _navigateToCreate,
           ),
@@ -154,8 +170,15 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
       floatingActionButton: FloatingActionButton.extended(
         backgroundColor: AppColors.forest,
         foregroundColor: AppColors.onPrimary,
-        icon: const Icon(Icons.add),
-        label: const Text('Ajukan Kebutuhan'),
+        icon: const PhosphorIcon(
+          PhosphorIconsBold.plus,
+          size: 18,
+          color: AppColors.onPrimary,
+        ),
+        label: const Text(
+          'Ajukan Kebutuhan',
+          style: TextStyle(fontWeight: FontWeight.w600),
+        ),
         onPressed: _navigateToCreate,
       ),
     );
@@ -257,7 +280,10 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat daftar pengeluaran...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 3)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -271,7 +297,7 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
 
     if (displayList.isEmpty) {
       return EmptyStateView(
-        icon: Icons.receipt_long_outlined,
+        icon: PhosphorIconsDuotone.receipt,
         title: 'Belum Ada Pengeluaran',
         description: _selectedFilter == 'all'
             ? 'Belum ada pengajuan kebutuhan lapangan yang dibuat untuk kegiatan ini.'
@@ -286,26 +312,33 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
       itemCount: displayList.length,
       itemBuilder: (ctx, index) {
         final item = displayList[index];
-        return _buildExpenseCard(item);
+        return StaggeredEntrance(
+          index: index,
+          child: _buildExpenseCard(item),
+        );
       },
     );
   }
 
   Widget _buildExpenseCard(ExpenseRequestModel item) {
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(
-              builder: (_) => ExpenseDetailScreen(
-                expense: item,
-                organization: widget.organization,
+    return PressScaleFeedback(
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: InkWell(
+          onTap: () async {
+            final changed = await Navigator.of(context).push<bool>(
+              SmoothPageRoute(
+                builder: (_) => ExpenseDetailScreen(
+                  expense: item,
+                  organization: widget.organization,
+                ),
               ),
-            ),
-          );
-        },
-        borderRadius: BorderRadius.circular(10),
+            );
+            if (changed == true) {
+              _fetchExpenses();
+            }
+          },
+          borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.all(16.0),
           child: Column(
@@ -335,6 +368,16 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
                   color: AppColors.forest,
                 ),
               ),
+              if (item.requesterName != null || item.reviewerName != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    if (item.requesterName != null) 'Pengaju: ${item.requesterName}',
+                    if (item.reviewerName != null) 'Pemeriksa: ${item.reviewerName}',
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+              ],
               if (item.description != null && item.description!.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
@@ -364,6 +407,7 @@ class _ExpenseListScreenState extends State<ExpenseListScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
