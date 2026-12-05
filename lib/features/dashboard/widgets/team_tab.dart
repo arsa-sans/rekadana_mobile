@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/confirmation_dialog.dart';
+import '../../../core/widgets/reka_motion.dart';
+import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../organization/member_service.dart';
 import '../../organization/models/member_model.dart';
@@ -411,7 +414,11 @@ class _TeamTabState extends State<TeamTab> {
         children: [
           const Row(
             children: [
-              Icon(Icons.cloud_off_outlined, size: 18, color: AppColors.statusPartialText),
+              PhosphorIcon(
+                PhosphorIconsDuotone.cloudSlash,
+                size: 18,
+                color: AppColors.statusPartialText,
+              ),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -484,7 +491,7 @@ class _TeamTabState extends State<TeamTab> {
                   const SizedBox(width: 8),
                   AppButton.accent(
                     label: 'Tambah',
-                    icon: Icons.person_add_alt_1_outlined,
+                    icon: PhosphorIconsDuotone.userPlus,
                     size: AppButtonSize.compact,
                     fullWidth: false,
                     onPressed: _showAddMemberDialog,
@@ -492,11 +499,15 @@ class _TeamTabState extends State<TeamTab> {
                 ],
               ],
             ),
+            if (widget.members.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _buildRoleCompositionStrip(),
+            ],
             const SizedBox(height: 12),
             if (widget.isLoading && widget.members.isEmpty)
               const Padding(
-                padding: EdgeInsets.symmetric(vertical: 24),
-                child: LoadingView(message: 'Memuat daftar anggota...'),
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: ListCardSkeleton(itemCount: 2),
               )
             else if (widget.errorMessage != null && widget.members.isEmpty)
               ErrorStateView(
@@ -512,9 +523,66 @@ class _TeamTabState extends State<TeamTab> {
                 ),
               )
             else
-              ...widget.members.map(_buildMemberTile),
+              ...widget.members.asMap().entries.map(
+                (entry) => StaggeredEntrance(
+                  index: entry.key,
+                  child: _buildMemberTile(entry.value),
+                ),
+              ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildRoleCompositionStrip() {
+    final ketuaCount =
+        widget.members.where((m) => m.role == 'ketua_kegiatan').length;
+    final bendaharaCount =
+        widget.members.where((m) => m.role == 'bendahara').length;
+    final panitiaCount =
+        widget.members.where((m) => m.role == 'panitia_anggota').length;
+
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        _buildRoleChip('Ketua', ketuaCount),
+        _buildRoleChip('Bendahara', bendaharaCount),
+        _buildRoleChip('Panitia', panitiaCount),
+      ],
+    );
+  }
+
+  Widget _buildRoleChip(String label, int count) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.mintSoft,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedCountText(
+            count: count,
+            style: const TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w800,
+              color: AppColors.forest,
+            ),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: AppColors.textSecondary,
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -640,7 +708,10 @@ class _TeamTabState extends State<TeamTab> {
             else
               PopupMenuButton<String>(
                 tooltip: 'Atur Anggota',
-                icon: const Icon(Icons.more_vert, color: AppColors.textSecondary),
+                icon: const PhosphorIcon(
+                  PhosphorIconsRegular.dotsThreeVertical,
+                  color: AppColors.textSecondary,
+                ),
                 onSelected: (action) {
                   if (action == 'remove') {
                     _removeMember(member);
@@ -694,10 +765,12 @@ class _TeamTabState extends State<TeamTab> {
                   color: AppColors.mint,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: const Icon(
-                  Icons.vpn_key_outlined,
+                child: PhosphorIcon(
+                  PhosphorIconsDuotone.key,
                   size: 18,
                   color: AppColors.forest,
+                  duotoneSecondaryColor: AppColors.growth,
+                  duotoneSecondaryOpacity: 0.25,
                 ),
               ),
               const SizedBox(width: 12),
@@ -751,7 +824,7 @@ class _TeamTabState extends State<TeamTab> {
                 const SizedBox(width: 8),
                 AppButton(
                   label: 'Buat Kode',
-                  icon: Icons.add_link,
+                  icon: PhosphorIconsDuotone.linkSimple,
                   size: AppButtonSize.compact,
                   fullWidth: false,
                   onPressed: _showCreateInviteDialog,
@@ -827,7 +900,10 @@ class _TeamTabState extends State<TeamTab> {
                       IconButton(
                         tooltip: 'Salin Kode',
                         onPressed: () => _copyInviteCode(invite.code),
-                        icon: const Icon(Icons.copy_outlined, size: 20),
+                        icon: const PhosphorIcon(
+                          PhosphorIconsDuotone.copy,
+                          size: 20,
+                        ),
                         color: AppColors.forest,
                         constraints: const BoxConstraints(
                           minWidth: 44,
@@ -850,7 +926,10 @@ class _TeamTabState extends State<TeamTab> {
                         IconButton(
                           tooltip: 'Nonaktifkan Kode',
                           onPressed: () => _revokeInvite(invite),
-                          icon: const Icon(Icons.delete_outline, size: 20),
+                          icon: const PhosphorIcon(
+                            PhosphorIconsDuotone.trash,
+                            size: 20,
+                          ),
                           color: AppColors.statusRejectedText,
                           constraints: const BoxConstraints(
                             minWidth: 44,
@@ -884,28 +963,28 @@ class _TeamTabState extends State<TeamTab> {
             ),
             const SizedBox(height: 10),
             _buildActionRow(
-              icon: Icons.group_add_outlined,
+              icon: PhosphorIconsDuotone.userPlus,
               title: 'Gabung Organisasi via Kode',
               subtitle: 'Masukkan kode undangan untuk bergabung ke tim kepanitiaan lain',
               onTap: widget.onJoinOrganization,
             ),
             const Divider(height: 1),
             _buildActionRow(
-              icon: Icons.add_business_outlined,
+              icon: PhosphorIconsDuotone.buildings,
               title: 'Buat Organisasi Baru',
               subtitle: 'Mulai ruang kerja baru dan undang anggota tim Anda',
               onTap: widget.onCreateOrganization,
             ),
             const Divider(height: 1),
             _buildActionRow(
-              icon: Icons.swap_horiz,
+              icon: PhosphorIconsDuotone.arrowsLeftRight,
               title: 'Ganti Organisasi Aktif (${widget.organizationsCount})',
               subtitle: 'Beralih antar organisasi atau peran kepanitiaan',
               onTap: widget.onPickOrganization,
             ),
             const Divider(height: 1),
             _buildActionRow(
-              icon: Icons.dns_outlined,
+              icon: PhosphorIconsDuotone.hardDrives,
               title: 'Alamat Server API',
               subtitle: widget.currentBaseUrl,
               onTap: widget.onOpenServerConfig,
@@ -913,7 +992,7 @@ class _TeamTabState extends State<TeamTab> {
             const SizedBox(height: 14),
             AppButton.ghost(
               label: 'Keluar dari Akun',
-              icon: Icons.logout,
+              icon: PhosphorIconsDuotone.signOut,
               foregroundColor: AppColors.statusRejectedText,
               borderColor: AppColors.statusRejectedBorder,
               onPressed: _confirmLogout,
@@ -925,50 +1004,72 @@ class _TeamTabState extends State<TeamTab> {
   }
 
   Widget _buildActionRow({
-    required IconData icon,
+    required Object icon,
     required String title,
     required String subtitle,
     required VoidCallback onTap,
   }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(6),
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-          child: Row(
-            children: [
-              Icon(icon, size: 20, color: AppColors.forest),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
-                      ),
+    return PressScaleFeedback(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 52),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+            child: Row(
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: AppColors.mintSoft,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Center(
+                    child: PhosphorIcon(
+                      icon,
+                      size: 18,
+                      color: AppColors.forest,
+                      duotoneSecondaryColor: AppColors.growth,
+                      duotoneSecondaryOpacity: 0.25,
                     ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.textSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              const Icon(Icons.chevron_right, size: 18, color: AppColors.textMuted),
-            ],
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.forest,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                const PhosphorIcon(
+                  PhosphorIconsRegular.caretRight,
+                  size: 18,
+                  color: AppColors.textMuted,
+                ),
+              ],
+            ),
           ),
         ),
       ),
