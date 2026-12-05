@@ -1,13 +1,17 @@
 import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
+import '../../core/storage/secure_storage_service.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../core/widgets/workflow_stepper_card.dart';
 import '../organization/models/organization_model.dart';
 import 'expense_service.dart';
 import 'models/expense_request_model.dart';
@@ -34,9 +38,12 @@ class ExpenseDetailScreen extends StatefulWidget {
 
 class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   late final ExpenseService _service;
+  final SecureStorageService _storage = SecureStorageService();
   ExpenseRequestDetailModel? _detail;
   late bool _isLoading;
   String? _errorMessage;
+  String? _currentUserId;
+  bool _hasMutated = false;
 
   List<EvidenceModel> _evidenceList = [];
   final Map<String, Future<Uint8List?>> _thumbnailFutures = {};
@@ -55,6 +62,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     _detail = widget.initialDetail;
     _isLoading = widget.initialDetail == null;
     if (widget.initialDetail == null) {
+      _loadCurrentUser();
       _loadDetail();
     }
     _evidenceList = widget.initialEvidence ?? [];
@@ -63,6 +71,15 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       _loadEvidence();
     } else if (_canFetchThumbnails) {
       _primeThumbnailFutures(_evidenceList);
+    }
+  }
+
+  Future<void> _loadCurrentUser() async {
+    final user = await _storage.getUser();
+    if (mounted && user != null) {
+      setState(() {
+        _currentUserId = user['id'] as String?;
+      });
     }
   }
 
@@ -166,6 +183,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         },
       );
       if (!mounted) return;
+      _hasMutated = true;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Bukti transaksi berhasil diunggah.'),
@@ -284,7 +302,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                             ),
                           ),
                           IconButton(
-                            icon: const Icon(Icons.close, size: 20),
+                            icon: const PhosphorIcon(PhosphorIconsRegular.x, size: 20),
                             tooltip: 'Tutup pratinjau',
                             onPressed: () => Navigator.of(ctx).pop(),
                           ),
@@ -309,7 +327,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                           padding: const EdgeInsets.symmetric(vertical: 32.0),
                           child: Column(
                             children: [
-                              const Icon(Icons.picture_as_pdf, size: 64, color: AppColors.statusRejectedText),
+                              const PhosphorIcon(
+                                PhosphorIconsDuotone.filePdf,
+                                size: 60,
+                                color: AppColors.statusRejectedText,
+                              ),
                               const SizedBox(height: 16),
                               Text(
                                 item.originalFileName,
@@ -453,6 +475,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                                   _currentExpense.id,
                                   approvedAmount: entered.toString(),
                                 );
+                                _hasMutated = true;
                                 if (ctx.mounted) navigator.pop();
                                 if (!mounted) return;
                                 messenger.showSnackBar(
@@ -561,6 +584,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                               setDialogState(() => isSubmitting = true);
                               try {
                                 await _service.rejectExpense(_currentExpense.id, reason: reason);
+                                _hasMutated = true;
                                 if (ctx.mounted) navigator.pop();
                                 if (!mounted) return;
                                 messenger.showSnackBar(
@@ -707,7 +731,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                       label: 'Kunci Idempotensi',
                       helperText: 'Mencegah duplikasi pembayaran transaksi',
                       suffixIcon: IconButton(
-                        icon: const Icon(Icons.refresh, size: 18, color: AppColors.forest),
+                        icon: const PhosphorIcon(
+                          PhosphorIconsRegular.arrowsClockwise,
+                          size: 18,
+                          color: AppColors.forest,
+                        ),
                         tooltip: 'Buat Kunci Baru',
                         onPressed: () {
                           setDialogState(() {
@@ -760,6 +788,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                                         amount: entered.toString(),
                                         notes: notesController.text.trim(),
                                       );
+                                      _hasMutated = true;
 
                                       final isDup = result['isDuplicateReplay'] == true;
                                       if (ctx.mounted) navigator.pop();
@@ -911,6 +940,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                                         amount: entered.toString(),
                                         reason: reasonController.text.trim(),
                                       );
+                                      _hasMutated = true;
                                       if (ctx.mounted) navigator.pop();
                                       if (!mounted) return;
                                       messenger.showSnackBar(
@@ -951,18 +981,35 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   Widget build(BuildContext context) {
     final expense = _currentExpense;
     final isBendahara = widget.organization.isBendahara;
-    final canApproveOrReject = isBendahara && expense.isPending;
+    final isSelfRequest =
+        _currentUserId != null && expense.requestedBy == _currentUserId;
+    final canApproveOrReject = isBendahara && expense.isPending && !isSelfRequest;
     final canPay = isBendahara &&
         (expense.isApproved || expense.isPartiallyPaid) &&
         _remainingBalance > 0;
 
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        Navigator.of(context).pop(_hasMutated);
+      },
+      child: Scaffold(
       backgroundColor: AppColors.cloud,
       appBar: AppBar(
         title: const Text('Detail Pengeluaran'),
+        leading: IconButton(
+          icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft, size: 22),
+          tooltip: 'Kembali',
+          onPressed: () => Navigator.of(context).pop(_hasMutated),
+        ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.refresh),
+            icon: const PhosphorIcon(
+              PhosphorIconsRegular.arrowsClockwise,
+              size: 21,
+              color: AppColors.forest,
+            ),
             tooltip: 'Perbarui Data',
             onPressed: _loadDetail,
           ),
@@ -1000,7 +1047,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                       Expanded(
                         child: AppButton(
                           label: 'Catat Pembayaran (${CurrencyFormatter.format(_remainingBalance)})',
-                          icon: Icons.payment,
+                          icon: PhosphorIconsDuotone.moneyWavy,
                           onPressed: _showRecordPaymentDialog,
                         ),
                       ),
@@ -1030,7 +1077,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                     ),
                     child: Row(
                       children: [
-                        const Icon(Icons.info_outline, size: 16, color: AppColors.statusRejectedText),
+                        const PhosphorIcon(
+                          PhosphorIconsDuotone.info,
+                          size: 16,
+                          color: AppColors.statusRejectedText,
+                        ),
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
@@ -1045,59 +1096,86 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 ],
 
                 // Kartu Status Utama
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border, width: 1),
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          StatusBadge(status: expense.status),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              DateFormatter.formatDateTime(expense.createdAt),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                StaggeredEntrance(
+                  index: 0,
+                  child: Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: AppColors.surface,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border, width: 1),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            StatusBadge(status: expense.status),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                DateFormatter.formatDateTime(expense.createdAt),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          expense.title,
+                          style: const TextStyle(
+                            fontSize: 18,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.forest,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        if (expense.requesterName != null || expense.reviewerName != null) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            [
+                              if (expense.requesterName != null) 'Diajukan oleh ${expense.requesterName}',
+                              if (expense.reviewerName != null) 'Direview oleh ${expense.reviewerName}',
+                            ].join(' · '),
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: AppColors.textMuted,
                             ),
                           ),
                         ],
-                      ),
-                      const SizedBox(height: 14),
-                      Text(
-                        expense.title,
-                        style: const TextStyle(
-                          fontSize: 18,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
-                          letterSpacing: -0.2,
-                        ),
-                      ),
-                      if (expense.description != null && expense.description!.isNotEmpty) ...[
-                        const SizedBox(height: 8),
-                        Text(
-                          expense.description!,
-                          style: const TextStyle(
-                            fontSize: 14,
-                            color: AppColors.textSecondary,
-                            height: 1.4,
+                        if (expense.description != null && expense.description!.isNotEmpty) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            expense.description!,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              color: AppColors.textSecondary,
+                              height: 1.4,
+                            ),
                           ),
-                        ),
+                        ],
                       ],
-                    ],
+                    ),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
+
+                // Stepper Progres Status Pengajuan (selaras HowItWorks website)
+                StaggeredEntrance(
+                  index: 1,
+                  child: _buildExpenseStepper(expense),
+                ),
+                const SizedBox(height: 14),
 
                 // Kartu Ringkasan Finansial
-                _buildFinancialSummaryCard(expense),
+                StaggeredEntrance(
+                  index: 2,
+                  child: _buildFinancialSummaryCard(expense),
+                ),
 
                 // Alasan Penolakan (Jika ditolak)
                 if (expense.rejectionReason != null) ...[
@@ -1114,8 +1192,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                       children: [
                         const Row(
                           children: [
-                            Icon(
-                              Icons.warning_amber_rounded,
+                            PhosphorIcon(
+                              PhosphorIconsDuotone.warning,
                               size: 18,
                               color: AppColors.statusRejectedText,
                             ),
@@ -1227,6 +1305,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           ),
         ),
       ),
+    ),
     );
   }
 
@@ -1353,12 +1432,22 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
               ),
               const SizedBox(height: 6),
               ClipRRect(
-                borderRadius: BorderRadius.circular(2),
-                child: LinearProgressIndicator(
-                  value: paidRatio,
-                  minHeight: 2,
-                  backgroundColor: AppColors.mint,
-                  valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
+                borderRadius: BorderRadius.circular(4),
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween<double>(begin: 0, end: paidRatio),
+                  duration: Duration(
+                    milliseconds:
+                        MediaQuery.disableAnimationsOf(context) ? 0 : 520,
+                  ),
+                  curve: Curves.easeOutCubic,
+                  builder: (context, value, _) {
+                    return LinearProgressIndicator(
+                      value: value,
+                      minHeight: 6,
+                      backgroundColor: AppColors.mint,
+                      valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
+                    );
+                  },
                 ),
               ),
             ],
@@ -1450,10 +1539,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.border),
                   ),
-                  child: const Icon(
-                    Icons.receipt_long_outlined,
+                  child: const PhosphorIcon(
+                    PhosphorIconsDuotone.receipt,
                     size: 24,
                     color: AppColors.forest,
+                    duotoneSecondaryColor: AppColors.growth,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1506,7 +1596,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         ] else
           AppButton.ghost(
             label: 'Lampirkan Bukti Baru',
-            icon: Icons.add_a_photo_outlined,
+            icon: PhosphorIconsDuotone.cameraPlus,
             size: AppButtonSize.compact,
             fullWidth: true,
             borderColor: AppColors.border,
@@ -1533,8 +1623,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           borderRadius: BorderRadius.circular(6),
           border: Border.all(color: AppColors.statusRejectedBorder),
         ),
-        child: const Icon(
-          Icons.picture_as_pdf_outlined,
+        child: const PhosphorIcon(
+          PhosphorIconsDuotone.filePdf,
           size: 22,
           color: AppColors.statusRejectedText,
         ),
@@ -1621,10 +1711,11 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         borderRadius: BorderRadius.circular(6),
         border: Border.all(color: AppColors.border),
       ),
-      child: const Icon(
-        Icons.image_outlined,
+      child: const PhosphorIcon(
+        PhosphorIconsDuotone.images,
         size: 22,
         color: AppColors.forest,
+        duotoneSecondaryColor: AppColors.growth,
       ),
     );
   }
@@ -1719,13 +1810,77 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                   textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
                 ),
                 onPressed: () => _showReverseDialog(payment),
-                icon: const Icon(Icons.undo, size: 16),
+                icon: const PhosphorIcon(
+                  PhosphorIconsRegular.arrowUUpLeft,
+                  size: 16,
+                  color: AppColors.statusRejectedText,
+                ),
                 label: const Text('Batalkan Pembayaran'),
               ),
             ),
           ],
         ],
       ),
+    );
+  }
+
+  Widget _buildExpenseStepper(ExpenseRequestModel expense) {
+    final isReviewed = expense.isApproved ||
+        expense.isPartiallyPaid ||
+        expense.isPaid ||
+        expense.isRejected;
+    final hasPayment = expense.isPartiallyPaid || expense.isPaid;
+
+    return WorkflowStepperCard(
+      heading: 'Tahapan Pengajuan & Pencairan',
+      badgeText: expense.isRejected
+          ? 'Ditolak'
+          : expense.isPaid
+              ? 'Selesai'
+              : expense.isPartiallyPaid
+                  ? 'Parsial'
+                  : expense.isApproved
+                      ? 'Siap Bayar'
+                      : 'Menunggu Review',
+      steps: [
+        WorkflowStepItem(
+          title: 'Pengajuan Dikirim',
+          subtitle: expense.requesterName != null
+              ? 'Oleh ${expense.requesterName}'
+              : 'Dicatat sebagai pengajuan operasional',
+          isCompleted: true,
+        ),
+        WorkflowStepItem(
+          title: expense.isRejected
+              ? 'Ditolak Bendahara'
+              : 'Persetujuan Bendahara',
+          subtitle: expense.isRejected
+              ? (expense.rejectionReason ?? 'Ditolak oleh pemeriksa')
+              : (isReviewed
+                  ? 'Disetujui ${CurrencyFormatter.format(_approvedAmount)}${expense.reviewerName != null ? ' oleh ${expense.reviewerName}' : ''}'
+                  : 'Menunggu verifikasi nominal dan nota'),
+          isCompleted: isReviewed && !expense.isRejected,
+          isActive: expense.isPending,
+          isRejected: expense.isRejected,
+        ),
+        WorkflowStepItem(
+          title: 'Pencairan Kas',
+          subtitle: hasPayment
+              ? 'Terbayar ${CurrencyFormatter.format(_totalPaidNet)}'
+              : (expense.isApproved
+                  ? 'Siap dicairkan oleh Bendahara'
+                  : 'Terbuka setelah pengajuan disetujui'),
+          isCompleted: expense.isPaid,
+          isActive: expense.isApproved || expense.isPartiallyPaid,
+        ),
+        WorkflowStepItem(
+          title: 'Lunas & Terbukukan',
+          subtitle: expense.isPaid
+              ? 'Seluruh dana telah dicatat pada buku kas'
+              : 'Sisa belum dibayar: ${CurrencyFormatter.format(_remainingBalance)}',
+          isCompleted: expense.isPaid,
+        ),
+      ],
     );
   }
 
