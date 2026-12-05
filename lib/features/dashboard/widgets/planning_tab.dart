@@ -1,10 +1,15 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/reka_motion.dart';
+import '../../../core/widgets/scenario_comparison_chart.dart';
+import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
+import '../../../core/widgets/workflow_stepper_card.dart';
 import '../../organization/models/budget_version_model.dart';
 import '../../organization/models/event_model.dart';
 import '../../organization/models/organization_model.dart';
@@ -72,7 +77,7 @@ class PlanningTab extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             EmptyStateView(
-              icon: Icons.event_note_outlined,
+              icon: PhosphorIconsDuotone.calendarCheck,
               title: 'Belum Ada Kegiatan',
               description: organization.isKetua
                   ? 'Buat kegiatan pertama organisasi untuk mulai membandingkan skenario biaya dan menyusun RAB.'
@@ -87,114 +92,118 @@ class PlanningTab extends StatelessWidget {
 
     final selectedEvent = activeEvent ?? events.first;
     final reviewableVersion = _reviewableSubmittedVersion;
+    final activeScenarios = scenarios.where((s) => !s.isArchived).toList();
+    final availableFunds = double.tryParse(selectedEvent.availableFunds) ?? 0;
 
     return RefreshIndicator(
       onRefresh: onRefresh,
       color: AppColors.forest,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
         children: [
-          _buildFlowGuideCard(),
+          StaggeredEntrance(
+            index: 0,
+            child: _buildLifecycleStepper(),
+          ),
           const SizedBox(height: 16),
-          _buildEventsSection(selectedEvent),
+          StaggeredEntrance(
+            index: 1,
+            child: _buildEventsSection(selectedEvent),
+          ),
           const SizedBox(height: 16),
           if (isLoading && scenarios.isEmpty && budgetVersions.isEmpty)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: LoadingView(message: 'Memuat data perencanaan kegiatan...'),
-            )
-          else if (errorMessage != null && scenarios.isEmpty && budgetVersions.isEmpty)
+            const ListCardSkeleton(itemCount: 2)
+          else if (errorMessage != null &&
+              scenarios.isEmpty &&
+              budgetVersions.isEmpty)
             ErrorStateView(
               message: errorMessage!,
               onRetry: onRefresh,
             )
           else ...[
             if (organization.isBendahara && reviewableVersion != null) ...[
-              _buildBendaharaBudgetBanner(reviewableVersion),
+              StaggeredEntrance(
+                index: 2,
+                child: _buildBendaharaBudgetBanner(reviewableVersion),
+              ),
               const SizedBox(height: 16),
             ],
-            _buildScenarioLabCard(selectedEvent),
+            if (activeScenarios.length >= 2) ...[
+              StaggeredEntrance(
+                index: 3,
+                child: ScenarioComparisonChart(
+                  scenarios: activeScenarios,
+                  availableFunds: availableFunds,
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+            StaggeredEntrance(
+              index: 4,
+              child: _buildScenarioLabCard(selectedEvent),
+            ),
             const SizedBox(height: 16),
-            _buildBudgetVersionsCard(selectedEvent),
+            StaggeredEntrance(
+              index: 5,
+              child: _buildBudgetVersionsCard(selectedEvent),
+            ),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildFlowGuideCard() {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.mint,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text(
-            'Alur Penyusunan Anggaran Kegiatan',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: AppColors.forest,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 8,
-            runSpacing: 6,
-            children: [
-              _buildStepChip('1', 'Simulasi di Scenario Lab'),
-              _buildStepChip('2', 'Ajukan ke Versi Anggaran'),
-              _buildStepChip('3', 'Bendahara Menyetujui'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _buildLifecycleStepper() {
+    final hasScenarios = scenarios.isNotEmpty;
+    final hasSubmitted = budgetVersions.any((v) => v.isSubmitted);
+    final hasApproved = budgetVersions.any((v) => v.isApproved);
+    final hasRejectedOnly =
+        !hasApproved && !hasSubmitted && budgetVersions.any((v) => v.isRejected);
 
-  Widget _buildStepChip(String number, String text) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 18,
-            height: 18,
-            alignment: Alignment.center,
-            decoration: const BoxDecoration(
-              color: AppColors.forest,
-              shape: BoxShape.circle,
-            ),
-            child: Text(
-              number,
-              style: const TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: AppColors.onPrimary,
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Text(
-            text,
-            style: const TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: AppColors.forest,
-            ),
-          ),
-        ],
-      ),
+    final badgeLabel = hasApproved
+        ? 'RAB Aktif'
+        : hasSubmitted
+            ? 'Menunggu Bendahara'
+            : hasRejectedOnly
+                ? 'Perlu Revisi'
+                : hasScenarios
+                    ? 'Simulasi'
+                    : 'Tahap Awal';
+
+    return WorkflowStepperCard(
+      heading: 'Alur Penyusunan Anggaran Kegiatan',
+      badgeText: badgeLabel,
+      steps: [
+        WorkflowStepItem(
+          title: 'Simulasi di Scenario Lab',
+          subtitle: hasScenarios
+              ? '${scenarios.length} skenario biaya tersusun'
+              : 'Susun opsi anggaran dan cek kecukupan pagu',
+          isCompleted: hasScenarios,
+          isActive: !hasScenarios,
+        ),
+        WorkflowStepItem(
+          title: 'Ajukan ke Versi Anggaran',
+          subtitle: (hasSubmitted || hasApproved)
+              ? '${budgetVersions.length} versi snapshot diajukan Ketua'
+              : 'Bekukan skenario terbaik menjadi draf RAB resmi',
+          isCompleted: hasSubmitted || hasApproved,
+          isActive: hasScenarios && !hasSubmitted && !hasApproved,
+        ),
+        WorkflowStepItem(
+          title: hasRejectedOnly
+              ? 'Ditolak Bendahara (Perlu Revisi)'
+              : 'Persetujuan Bendahara',
+          subtitle: hasApproved
+              ? 'Anggaran resmi aktif sebagai batas pengajuan kas'
+              : hasRejectedOnly
+                  ? 'Perbaiki item di Scenario Lab lalu ajukan ulang'
+                  : 'Bendahara meninjau snapshot dan memverifikasi pagu',
+          isCompleted: hasApproved,
+          isActive: hasSubmitted && !hasApproved,
+          isRejected: hasRejectedOnly,
+        ),
+      ],
     );
   }
 
@@ -222,7 +231,10 @@ class PlanningTab extends StatelessWidget {
                       SizedBox(height: 2),
                       Text(
                         'Pilih kegiatan aktif untuk meninjau skenario dan RAB-nya.',
-                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -231,7 +243,7 @@ class PlanningTab extends StatelessWidget {
                   const SizedBox(width: 10),
                   AppButton.accent(
                     label: 'Buat',
-                    icon: Icons.add,
+                    icon: PhosphorIconsBold.plus,
                     size: AppButtonSize.compact,
                     fullWidth: false,
                     onPressed: onCreateEvent,
@@ -244,95 +256,100 @@ class PlanningTab extends StatelessWidget {
               final isSelected = event.id == selectedEvent.id;
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
-                child: Material(
-                  color: isSelected ? AppColors.mint : AppColors.cloud,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    onTap: () => onSelectEvent(event),
-                    borderRadius: BorderRadius.circular(8),
-                    child: Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: isSelected ? AppColors.forest : AppColors.border,
-                          width: isSelected ? 1.5 : 1,
+                child: PressScaleFeedback(
+                  child: Material(
+                    color: isSelected ? AppColors.mint : AppColors.cloud,
+                    borderRadius: BorderRadius.circular(10),
+                    child: InkWell(
+                      onTap: () => onSelectEvent(event),
+                      borderRadius: BorderRadius.circular(10),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 180),
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: isSelected
+                                ? AppColors.forest
+                                : AppColors.border,
+                            width: isSelected ? 1.5 : 1,
+                          ),
                         ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  event.name,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: AppColors.forest,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              if (isSelected)
-                                Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 3,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.forest,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: const Text(
-                                    'Aktif',
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.onPrimary,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    event.name,
+                                    style: const TextStyle(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w700,
+                                      color: AppColors.forest,
                                     ),
                                   ),
                                 ),
-                            ],
-                          ),
-                          if (event.description != null &&
-                              event.description!.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              event.description!,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: AppColors.textSecondary,
-                              ),
+                                const SizedBox(width: 8),
+                                if (isSelected)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 3,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: AppColors.forest,
+                                      borderRadius: BorderRadius.circular(6),
+                                    ),
+                                    child: const Text(
+                                      'Aktif',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.onPrimary,
+                                      ),
+                                    ),
+                                  ),
+                              ],
                             ),
-                          ],
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 12,
-                            runSpacing: 4,
-                            children: [
+                            if (event.description != null &&
+                                event.description!.isNotEmpty) ...[
+                              const SizedBox(height: 4),
                               Text(
-                                'Pagu Dana: ${CurrencyFormatter.format(event.availableFunds)}',
-                                style: AppTheme.moneyStyle.copyWith(
-                                  fontSize: 12,
-                                  color: AppColors.forest,
-                                ),
-                              ),
-                              Text(
-                                '${event.participantCount} peserta',
+                                event.description!,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   fontSize: 12,
                                   color: AppColors.textSecondary,
-                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],
-                          ),
-                        ],
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 12,
+                              runSpacing: 4,
+                              children: [
+                                Text(
+                                  'Pagu Dana: ${CurrencyFormatter.format(event.availableFunds)}',
+                                  style: AppTheme.moneyStyle.copyWith(
+                                    fontSize: 12,
+                                    color: AppColors.forest,
+                                  ),
+                                ),
+                                Text(
+                                  '${event.participantCount} peserta',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -350,14 +367,19 @@ class PlanningTab extends StatelessWidget {
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.forest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              const Icon(Icons.fact_check_outlined, size: 18, color: AppColors.growth),
+              const PhosphorIcon(
+                PhosphorIconsDuotone.sealCheck,
+                size: 20,
+                color: AppColors.growth,
+                duotoneSecondaryColor: AppColors.mint,
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -383,6 +405,7 @@ class PlanningTab extends StatelessWidget {
           const SizedBox(height: 12),
           AppButton.accent(
             label: 'Tinjau & Putuskan v${pendingVersion.versionNumber}',
+            icon: PhosphorIconsBold.checkCircle,
             size: AppButtonSize.compact,
             fullWidth: true,
             onPressed: () => onOpenBudgetVersionDetail(pendingVersion),
@@ -406,15 +429,17 @@ class PlanningTab extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
                     color: AppColors.mint,
                     borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  child: const Icon(
-                    Icons.science_outlined,
+                  child: const PhosphorIcon(
+                    PhosphorIconsDuotone.slidersHorizontal,
                     size: 20,
                     color: AppColors.forest,
+                    duotoneSecondaryColor: AppColors.growth,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -461,7 +486,8 @@ class PlanningTab extends StatelessWidget {
                 final isDeficit = scenario.isDeficit;
                 return Container(
                   margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
                   decoration: BoxDecoration(
                     color: AppColors.cloud,
                     borderRadius: BorderRadius.circular(8),
@@ -531,7 +557,7 @@ class PlanningTab extends StatelessWidget {
               label: activeScenarios.isEmpty
                   ? 'Buat Simulasi Skenario'
                   : 'Buka & Bandingkan di Scenario Lab',
-              icon: Icons.tune,
+              icon: PhosphorIconsDuotone.slidersHorizontal,
               size: AppButtonSize.compact,
               onPressed: onOpenScenarios,
             ),
@@ -553,15 +579,17 @@ class PlanningTab extends StatelessWidget {
             Row(
               children: [
                 Container(
-                  padding: const EdgeInsets.all(8),
+                  padding: const EdgeInsets.all(9),
                   decoration: BoxDecoration(
                     color: AppColors.mint,
                     borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  child: const Icon(
-                    Icons.account_balance_wallet_outlined,
+                  child: const PhosphorIcon(
+                    PhosphorIconsDuotone.sealCheck,
                     size: 20,
                     color: AppColors.forest,
+                    duotoneSecondaryColor: AppColors.growth,
                   ),
                 ),
                 const SizedBox(width: 12),
@@ -653,7 +681,7 @@ class PlanningTab extends StatelessWidget {
             const SizedBox(height: 12),
             AppButton.ghost(
               label: 'Lihat Riwayat Versi Anggaran',
-              icon: Icons.history,
+              icon: PhosphorIconsDuotone.clockCounterClockwise,
               size: AppButtonSize.compact,
               onPressed: onOpenBudgetVersions,
             ),
