@@ -1,9 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_theme.dart';
 import '../../../core/utils/currency_formatter.dart';
 import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/app_button.dart';
+import '../../../core/widgets/reka_motion.dart';
+import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
 import '../../expenses/models/expense_request_model.dart';
@@ -66,7 +70,7 @@ class ExpensesTab extends StatelessWidget {
           padding: const EdgeInsets.all(16),
           children: [
             EmptyStateView(
-              icon: Icons.receipt_long_outlined,
+              icon: PhosphorIconsDuotone.receipt,
               title: 'Belum Ada Kegiatan Aktif',
               description: organization.isKetua
                   ? 'Buat kegiatan terlebih dahulu sebelum mencatat pengajuan pengeluaran dan nota.'
@@ -82,7 +86,8 @@ class ExpensesTab extends StatelessWidget {
     final event = activeEvent ?? events.first;
     final submittedCount = expenses.where((e) => e.isPending).length;
     final approvedCount = expenses.where((e) => e.isApproved).length;
-    final paidCount = expenses.where((e) => e.isPaid || e.isPartiallyPaid).length;
+    final paidCount =
+        expenses.where((e) => e.isPaid || e.isPartiallyPaid).length;
     final rejectedCount = expenses.where((e) => e.isRejected).length;
     final bendaharaQueueCount = submittedCount + approvedCount;
     final displayList = _filteredExpenses;
@@ -90,6 +95,7 @@ class ExpensesTab extends StatelessWidget {
     return Column(
       children: [
         _buildHeaderSection(
+          context: context,
           event: event,
           submittedCount: submittedCount,
           approvedCount: approvedCount,
@@ -101,10 +107,16 @@ class ExpensesTab extends StatelessWidget {
             onRefresh: onRefresh,
             color: AppColors.forest,
             child: ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
               children: [
                 if (organization.isBendahara && bendaharaQueueCount > 0) ...[
-                  _buildBendaharaShortcutCard(submittedCount, approvedCount),
+                  StaggeredEntrance(
+                    index: 0,
+                    child: _buildBendaharaShortcutCard(
+                      submittedCount,
+                      approvedCount,
+                    ),
+                  ),
                   const SizedBox(height: 12),
                 ],
                 if (!hasActiveBudget) ...[
@@ -113,17 +125,14 @@ class ExpensesTab extends StatelessWidget {
                 ] else ...[
                   AppButton.accent(
                     label: 'Ajukan Pengeluaran Baru',
-                    icon: Icons.add_circle_outline,
+                    icon: PhosphorIconsDuotone.plusCircle,
                     fullWidth: true,
                     onPressed: onOpenExpenseCreate,
                   ),
                   const SizedBox(height: 14),
                 ],
                 if (isLoading && expenses.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 48),
-                    child: LoadingView(message: 'Memuat daftar pengeluaran...'),
-                  )
+                  const ListCardSkeleton(itemCount: 3)
                 else if (errorMessage != null && expenses.isEmpty)
                   ErrorStateView(
                     message: errorMessage!,
@@ -132,7 +141,12 @@ class ExpensesTab extends StatelessWidget {
                 else if (displayList.isEmpty)
                   _buildEmptyExpenseState()
                 else
-                  ...displayList.map(_buildExpenseCard),
+                  ...List.generate(displayList.length, (i) {
+                    return StaggeredEntrance(
+                      index: i,
+                      child: _buildExpenseCard(displayList[i]),
+                    );
+                  }),
               ],
             ),
           ),
@@ -142,12 +156,14 @@ class ExpensesTab extends StatelessWidget {
   }
 
   Widget _buildHeaderSection({
+    required BuildContext context,
     required EventModel event,
     required int submittedCount,
     required int approvedCount,
     required int paidCount,
     required int rejectedCount,
   }) {
+    final totalCount = submittedCount + approvedCount + paidCount + rejectedCount;
     return Container(
       decoration: const BoxDecoration(
         color: AppColors.surface,
@@ -160,7 +176,12 @@ class ExpensesTab extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: Row(
               children: [
-                const Icon(Icons.event_note_outlined, size: 16, color: AppColors.forest),
+                const PhosphorIcon(
+                  PhosphorIconsDuotone.calendarCheck,
+                  size: 17,
+                  color: AppColors.forest,
+                  duotoneSecondaryColor: AppColors.growth,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -180,7 +201,10 @@ class ExpensesTab extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
                       decoration: BoxDecoration(
                         color: AppColors.mint,
                         borderRadius: BorderRadius.circular(6),
@@ -197,8 +221,12 @@ class ExpensesTab extends StatelessWidget {
                               color: AppColors.forest,
                             ),
                           ),
-                          SizedBox(width: 2),
-                          Icon(Icons.keyboard_arrow_down, size: 15, color: AppColors.forest),
+                          SizedBox(width: 3),
+                          PhosphorIcon(
+                            PhosphorIconsBold.caretDown,
+                            size: 13,
+                            color: AppColors.forest,
+                          ),
                         ],
                       ),
                     ),
@@ -206,6 +234,42 @@ class ExpensesTab extends StatelessWidget {
               ],
             ),
           ),
+
+          if (totalCount > 0)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: SizedBox(
+                  height: 5,
+                  child: Row(
+                    children: [
+                      if (submittedCount > 0)
+                        Expanded(
+                          flex: submittedCount,
+                          child: Container(color: AppColors.statusSubmittedText),
+                        ),
+                      if (approvedCount > 0)
+                        Expanded(
+                          flex: approvedCount,
+                          child: Container(color: AppColors.statusApprovedText),
+                        ),
+                      if (paidCount > 0)
+                        Expanded(
+                          flex: paidCount,
+                          child: Container(color: AppColors.statusPaidText),
+                        ),
+                      if (rejectedCount > 0)
+                        Expanded(
+                          flex: rejectedCount,
+                          child: Container(color: AppColors.statusRejectedText),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
             child: Row(
@@ -277,43 +341,51 @@ class ExpensesTab extends StatelessWidget {
     required String filterKey,
   }) {
     final isSelected = selectedFilter == filterKey;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: () => onFilterChanged(isSelected ? 'all' : filterKey),
-        borderRadius: BorderRadius.circular(6),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(6),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
-            decoration: BoxDecoration(
-              color: isSelected ? AppColors.mint : AppColors.cloud,
-              border: Border(top: BorderSide(color: color, width: isSelected ? 3 : 2)),
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  count.toString(),
-                  style: AppTheme.moneyStyle.copyWith(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: color,
-                  ),
+    return PressScaleFeedback(
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onFilterChanged(isSelected ? 'all' : filterKey);
+          },
+          borderRadius: BorderRadius.circular(8),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(8),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 180),
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
+              decoration: BoxDecoration(
+                color: isSelected ? AppColors.mint : AppColors.cloud,
+                border: Border(
+                  top: BorderSide(color: color, width: isSelected ? 3 : 2),
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
+              ),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AnimatedCountText(
+                    count: count,
+                    style: AppTheme.moneyStyle.copyWith(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: color,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -326,7 +398,10 @@ class ExpensesTab extends StatelessWidget {
     return FilterChip(
       label: Text(label),
       selected: isSelected,
-      onSelected: (_) => onFilterChanged(filterKey),
+      onSelected: (_) {
+        HapticFeedback.selectionClick();
+        onFilterChanged(filterKey);
+      },
       selectedColor: AppColors.mint,
       backgroundColor: AppColors.surfaceRaised,
       checkmarkColor: AppColors.forest,
@@ -355,10 +430,26 @@ class ExpensesTab extends StatelessWidget {
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.forest,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: [
+          Container(
+            width: 38,
+            height: 38,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              color: Colors.white.withValues(alpha: 0.12),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: const PhosphorIcon(
+              PhosphorIconsDuotone.listChecks,
+              size: 20,
+              color: AppColors.growth,
+              duotoneSecondaryColor: AppColors.mint,
+            ),
+          ),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -391,7 +482,9 @@ class ExpensesTab extends StatelessWidget {
               minimumSize: const Size(44, 44),
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
               elevation: 0,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(6),
+              ),
             ),
             child: const Text(
               'Buka Review',
@@ -416,7 +509,11 @@ class ExpensesTab extends StatelessWidget {
         children: [
           const Row(
             children: [
-              Icon(Icons.info_outline, size: 18, color: AppColors.statusPartialText),
+              PhosphorIcon(
+                PhosphorIconsDuotone.info,
+                size: 18,
+                color: AppColors.statusPartialText,
+              ),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -457,21 +554,24 @@ class ExpensesTab extends StatelessWidget {
   Widget _buildEmptyExpenseState() {
     if (selectedFilter != 'all') {
       return EmptyStateView(
-        icon: Icons.filter_list_off,
+        icon: PhosphorIconsDuotone.funnelX,
         title: 'Tidak Ada Data di Filter Ini',
-        description: 'Tidak ditemukan pengajuan pengeluaran dengan status yang dipilih.',
+        description:
+            'Tidak ditemukan pengajuan pengeluaran dengan status yang dipilih.',
         actionLabel: 'Tampilkan Semua',
         onAction: () => onFilterChanged('all'),
       );
     }
 
     return EmptyStateView(
-      icon: Icons.receipt_long_outlined,
+      icon: PhosphorIconsDuotone.receipt,
       title: 'Belum Ada Pengeluaran',
       description: hasActiveBudget
           ? 'Ajukan kebutuhan lapangan pertama dan lampirkan foto nota agar Bendahara dapat meninjau.'
           : 'Selesaikan persetujuan versi anggaran terlebih dahulu untuk membuka pengajuan pengeluaran.',
-      actionLabel: hasActiveBudget ? 'Ajukan Pengeluaran Pertama' : 'Lihat Rencana Anggaran',
+      actionLabel: hasActiveBudget
+          ? 'Ajukan Pengeluaran Pertama'
+          : 'Lihat Rencana Anggaran',
       onAction: hasActiveBudget ? onOpenExpenseCreate : onOpenBudgetPlanning,
     );
   }
@@ -484,76 +584,110 @@ class ExpensesTab extends StatelessWidget {
         'Pemeriksa: ${item.reviewerName}',
     ];
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: () => onOpenExpenseDetail(item),
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  StatusBadge(status: item.status),
-                  const SizedBox(width: 8),
-                  Flexible(
-                    child: Text(
-                      DateFormatter.formatDate(item.createdAt),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+    return PressScaleFeedback(
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: InkWell(
+          onTap: () => onOpenExpenseDetail(item),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    StatusBadge(status: item.status),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        DateFormatter.formatDate(item.createdAt),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                item.title,
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.forest,
+                  ],
                 ),
-              ),
-              if (metaParts.isNotEmpty) ...[
-                const SizedBox(height: 4),
+                const SizedBox(height: 10),
                 Text(
-                  metaParts.join('  |  '),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-                ),
-              ],
-              if (item.description != null && item.description!.isNotEmpty) ...[
-                const SizedBox(height: 6),
-                Text(
-                  item.description!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Nominal Pengajuan',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                    ),
+                  item.title,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.forest,
                   ),
-                  const SizedBox(width: 8),
+                ),
+                if (metaParts.isNotEmpty) ...[
+                  const SizedBox(height: 4),
                   Text(
-                    CurrencyFormatter.format(item.requestedAmount),
-                    style: AppTheme.moneyStyle.copyWith(color: AppColors.forest),
+                    metaParts.join('  |  '),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                 ],
-              ),
-            ],
+                if (item.description != null && item.description!.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    item.description!,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: AppColors.cloud,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: AppColors.border),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Nominal Pengajuan',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        CurrencyFormatter.format(item.requestedAmount),
+                        style: AppTheme.moneyStyle.copyWith(
+                          color: AppColors.forest,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      const PhosphorIcon(
+                        PhosphorIconsRegular.caretRight,
+                        size: 14,
+                        color: AppColors.textMuted,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
