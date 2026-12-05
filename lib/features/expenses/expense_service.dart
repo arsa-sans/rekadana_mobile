@@ -11,7 +11,9 @@ import 'models/expense_request_model.dart';
 const int kMaxEvidenceBytes = 5242880;
 
 class ExpenseService {
-  final ApiClient _api = ApiClient();
+  final ApiClient _api;
+
+  ExpenseService({ApiClient? apiClient}) : _api = apiClient ?? ApiClient();
 
   // Ambil daftar pengajuan pengeluaran untuk kegiatan tertentu
   Future<List<ExpenseRequestModel>> listExpenseRequests(String eventId) async {
@@ -148,9 +150,18 @@ class ExpenseService {
         .toList();
   }
 
-  // Unduh isi biner file bukti (terotentikasi)
+  // Unduh isi biner file bukti lewat presigned URL dari backend
   Future<List<int>> downloadEvidenceBytes(String evidenceId) async {
-    return await _api.getBytes(ApiEndpoints.evidenceDownload(evidenceId));
+    final response = await _api.get(ApiEndpoints.evidenceDownload(evidenceId));
+    if (response is Map<String, dynamic>) {
+      final data = response['data'] as Map<String, dynamic>?;
+      final downloadUrl = data?['downloadUrl'] as String?;
+      if (downloadUrl == null || downloadUrl.isEmpty) {
+        throw Exception('Tautan unduhan bukti transaksi tidak tersedia.');
+      }
+      return await _api.getExternalBytes(downloadUrl);
+    }
+    throw Exception('Format respons unduhan bukti tidak dikenali.');
   }
 
   // Ambil rincian lengkap pengeluaran termasuk ringkasan saldo & riwayat pembayaran
