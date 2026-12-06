@@ -44,6 +44,9 @@ class ExpenseRequestModel {
   final String requestedAmount;
   final String? approvedAmount;
   final String status;
+  final String? reviewedBy;
+  final String? reviewerName;
+  final String? reviewedAt;
   final String? rejectionReason;
   final String? createdAt;
 
@@ -59,6 +62,9 @@ class ExpenseRequestModel {
     required this.requestedAmount,
     this.approvedAmount,
     required this.status,
+    this.reviewedBy,
+    this.reviewerName,
+    this.reviewedAt,
     this.rejectionReason,
     this.createdAt,
   });
@@ -76,6 +82,9 @@ class ExpenseRequestModel {
       requestedAmount: json['requestedAmount']?.toString() ?? '0',
       approvedAmount: json['approvedAmount']?.toString(),
       status: json['status'] as String? ?? 'submitted',
+      reviewedBy: json['reviewedBy'] as String?,
+      reviewerName: json['reviewerName'] as String?,
+      reviewedAt: json['reviewedAt']?.toString(),
       rejectionReason: json['rejectionReason'] as String?,
       createdAt: json['createdAt']?.toString(),
     );
