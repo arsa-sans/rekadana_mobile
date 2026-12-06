@@ -21,17 +21,20 @@ class OrgService {
     return list.map((item) => EventModel.fromJson(item as Map<String, dynamic>)).toList();
   }
 
-  // Buat organisasi baru
+  // Buat organisasi baru (slug opsional, dibuat otomatis oleh server bila kosong)
   Future<OrganizationModel> createOrganization({
     required String name,
-    required String slug,
+    String? slug,
   }) async {
+    final payload = <String, dynamic>{
+      'name': name.trim(),
+    };
+    if (slug != null && slug.trim().isNotEmpty) {
+      payload['slug'] = slug.trim();
+    }
     final response = await _api.post(
       ApiEndpoints.organizations,
-      data: {
-        'name': name.trim(),
-        'slug': slug.trim(),
-      },
+      data: payload,
     );
     final data = response['data'] as Map<String, dynamic>;
     return OrganizationModel.fromJson(data);
