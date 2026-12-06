@@ -348,10 +348,19 @@ void main() {
         ),
       );
 
+      await tester.pumpAndSettle();
+
       expect(find.text('OSIS SMK Nusantara 1'), findsOneWidget);
       expect(find.text('Pagelaran Seni Akhir Tahun'), findsOneWidget);
       expect(find.text('Rancangan Anggaran #2 Menunggu Persetujuan'), findsOneWidget);
       expect(find.text('1 Pengajuan Pengeluaran Menunggu Review'), findsOneWidget);
+
+      final dashScroll = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('Sewa Panggung & Sound'),
+        200,
+        scrollable: dashScroll,
+      );
       expect(find.text('Sewa Panggung & Sound'), findsOneWidget);
     });
 
