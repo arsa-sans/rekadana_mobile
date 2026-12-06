@@ -3,7 +3,9 @@ import '../../core/network/api_client.dart';
 import 'models/scenario_model.dart';
 
 class ScenarioService {
-  final ApiClient _api = ApiClient();
+  final ApiClient _api;
+
+  ScenarioService({ApiClient? apiClient}) : _api = apiClient ?? ApiClient();
 
   // Ambil daftar skenario beserta kalkulasi untuk suatu kegiatan
   Future<List<ScenarioModel>> getScenarios(String eventId) async {
@@ -66,6 +68,51 @@ class ScenarioService {
     await _api.post(
       ApiEndpoints.scenarioItems(scenarioId),
       data: body,
+    );
+  }
+
+  // Perbarui item skenario yang belum diajukan
+  Future<void> updateScenarioItem({
+    required String scenarioId,
+    required String itemId,
+    String? name,
+    String? category,
+    String? priority,
+    double? quantity,
+    double? estimatedUnitCost,
+    bool? isIncluded,
+    String? notes,
+  }) async {
+    final body = <String, dynamic>{};
+    if (name != null) body['name'] = name.trim();
+    if (category != null) body['category'] = category.trim().isEmpty ? null : category.trim();
+    if (priority != null) body['priority'] = priority;
+    if (quantity != null) body['quantity'] = quantity.toStringAsFixed(2);
+    if (estimatedUnitCost != null) {
+      body['estimatedUnitCost'] = estimatedUnitCost.toStringAsFixed(2);
+    }
+    if (isIncluded != null) body['isIncluded'] = isIncluded;
+    if (notes != null) body['notes'] = notes.trim().isEmpty ? null : notes.trim();
+
+    await _api.patch(
+      ApiEndpoints.scenarioItem(scenarioId, itemId),
+      data: body,
+    );
+  }
+
+  // Hapus item dari skenario yang belum diajukan
+  Future<void> deleteScenarioItem({
+    required String scenarioId,
+    required String itemId,
+  }) async {
+    await _api.delete(ApiEndpoints.scenarioItem(scenarioId, itemId));
+  }
+
+  // Arsipkan skenario agar slot maksimal 3 skenario aktif bisa dipakai ulang
+  Future<void> archiveScenario(String scenarioId, {bool isArchived = true}) async {
+    await _api.patch(
+      ApiEndpoints.scenarioDetail(scenarioId),
+      data: {'isArchived': isArchived},
     );
   }
 
