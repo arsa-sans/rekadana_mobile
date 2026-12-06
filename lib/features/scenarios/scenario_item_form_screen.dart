@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/confirmation_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../organization/models/event_model.dart';
 import '../organization/models/organization_model.dart';
+import 'models/scenario_model.dart';
 import 'scenario_service.dart';
 
 class ScenarioItemFormScreen extends StatefulWidget {
@@ -11,6 +14,7 @@ class ScenarioItemFormScreen extends StatefulWidget {
   final EventModel event;
   final String scenarioId;
   final String scenarioName;
+  final ScenarioItemModel? initialItem;
 
   const ScenarioItemFormScreen({
     super.key,
@@ -18,6 +22,7 @@ class ScenarioItemFormScreen extends StatefulWidget {
     required this.event,
     required this.scenarioId,
     required this.scenarioName,
+    this.initialItem,
   });
 
   @override
@@ -26,21 +31,40 @@ class ScenarioItemFormScreen extends StatefulWidget {
 
 class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _nameController = TextEditingController();
-  final _categoryController = TextEditingController();
-  final _quantityController = TextEditingController(text: '1');
-  final _unitCostController = TextEditingController();
-  final _notesController = TextEditingController();
+  late final TextEditingController _nameController;
+  late final TextEditingController _categoryController;
+  late final TextEditingController _quantityController;
+  late final TextEditingController _unitCostController;
+  late final TextEditingController _notesController;
 
-  String _priority = 'normal';
-  bool _isIncluded = true;
+  late String _priority;
+  late bool _isIncluded;
   bool _isLoading = false;
 
   final ScenarioService _service = ScenarioService();
 
+  bool get _isEditing => widget.initialItem != null;
+
   @override
   void initState() {
     super.initState();
+    final item = widget.initialItem;
+    _nameController = TextEditingController(text: item?.name ?? '');
+    _categoryController = TextEditingController(text: item?.category ?? '');
+    _quantityController = TextEditingController(
+      text: item != null
+          ? (item.quantity.truncateToDouble() == item.quantity
+              ? item.quantity.toInt().toString()
+              : item.quantity.toString())
+          : '1',
+    );
+    _unitCostController = TextEditingController(
+      text: item != null ? item.estimatedUnitCost.toStringAsFixed(0) : '',
+    );
+    _notesController = TextEditingController(text: item?.notes ?? '');
+    _priority = item?.priority ?? 'normal';
+    _isIncluded = item?.isIncluded ?? true;
+
     _quantityController.addListener(() => setState(() {}));
     _unitCostController.addListener(() => setState(() {}));
   }
@@ -72,30 +96,85 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
         _unitCostController.text.trim().replaceAll('.', ''),
       );
 
-      await _service.addScenarioItem(
-        scenarioId: widget.scenarioId,
-        name: _nameController.text.trim(),
-        category: _categoryController.text.trim().isNotEmpty
-            ? _categoryController.text.trim()
-            : null,
-        priority: _priority,
-        quantity: quantity,
-        estimatedUnitCost: estimatedUnitCost,
-        isIncluded: _isIncluded,
-        notes: _notesController.text.trim().isNotEmpty
-            ? _notesController.text.trim()
-            : null,
-      );
+      if (_isEditing) {
+        await _service.updateScenarioItem(
+          scenarioId: widget.scenarioId,
+          itemId: widget.initialItem!.id,
+          name: _nameController.text.trim(),
+          category: _categoryController.text.trim(),
+          priority: _priority,
+          quantity: quantity,
+          estimatedUnitCost: estimatedUnitCost,
+          isIncluded: _isIncluded,
+          notes: _notesController.text.trim(),
+        );
+      } else {
+        await _service.addScenarioItem(
+          scenarioId: widget.scenarioId,
+          name: _nameController.text.trim(),
+          category: _categoryController.text.trim().isNotEmpty
+              ? _categoryController.text.trim()
+              : null,
+          priority: _priority,
+          quantity: quantity,
+          estimatedUnitCost: estimatedUnitCost,
+          isIncluded: _isIncluded,
+          notes: _notesController.text.trim().isNotEmpty
+              ? _notesController.text.trim()
+              : null,
+        );
+      }
 
       if (!mounted) return;
 
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Item kebutuhan berhasil ditambahkan.'),
+        SnackBar(
+          content: Text(
+            _isEditing
+                ? 'Item kebutuhan berhasil diperbarui.'
+                : 'Item kebutuhan berhasil ditambahkan.',
+          ),
           backgroundColor: AppColors.statusApprovedText,
         ),
       );
 
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.statusRejectedText,
+        ),
+      );
+    }
+  }
+
+  Future<void> _deleteItem() async {
+    if (!_isEditing) return;
+    final confirmed = await ConfirmationDialog.show(
+      context,
+      title: 'Hapus Item Kebutuhan',
+      message: 'Item "${widget.initialItem!.name}" akan dihapus dari skenario ini.',
+      confirmLabel: 'Hapus Item',
+      isDestructive: true,
+    );
+    if (confirmed != true) return;
+
+    setState(() => _isLoading = true);
+    try {
+      await _service.deleteScenarioItem(
+        scenarioId: widget.scenarioId,
+        itemId: widget.initialItem!.id,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Item kebutuhan berhasil dihapus.'),
+          backgroundColor: AppColors.statusApprovedText,
+        ),
+      );
       Navigator.of(context).pop(true);
     } catch (e) {
       if (!mounted) return;
@@ -114,7 +193,19 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
     return Scaffold(
       backgroundColor: AppColors.cloud,
       appBar: AppBar(
-        title: const Text('Tambah Item Kebutuhan'),
+        title: Text(_isEditing ? 'Ubah Item Kebutuhan' : 'Tambah Item Kebutuhan'),
+        actions: [
+          if (_isEditing)
+            IconButton(
+              icon: const PhosphorIcon(
+                PhosphorIconsDuotone.trash,
+                color: AppColors.statusRejectedText,
+                size: 21,
+              ),
+              tooltip: 'Hapus Item',
+              onPressed: _isLoading ? null : _deleteItem,
+            ),
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -129,12 +220,17 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                   decoration: BoxDecoration(
                     color: AppColors.mint,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(8),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
                     children: [
-                      const Icon(Icons.science_outlined, size: 18, color: AppColors.forest),
+                      const PhosphorIcon(
+                        PhosphorIconsDuotone.slidersHorizontal,
+                        size: 18,
+                        color: AppColors.forest,
+                        duotoneSecondaryColor: AppColors.growth,
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
@@ -157,7 +253,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // Nama Kebutuhan
                         TextFormField(
                           controller: _nameController,
                           decoration: const InputDecoration(
@@ -173,7 +268,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Kategori & Prioritas
                         LayoutBuilder(
                           builder: (context, constraints) {
                             final stackFields = constraints.maxWidth < 340 ||
@@ -233,7 +327,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Kuantitas & Harga Satuan
                         LayoutBuilder(
                           builder: (context, constraints) {
                             final stackNumeric = constraints.maxWidth < 340 ||
@@ -299,7 +392,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Kalkulasi Total Real-time Preview
                         Container(
                           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           decoration: BoxDecoration(
@@ -320,8 +412,9 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Text(
-                                CurrencyFormatter.format(_itemTotalPreview),
+                              AnimatedCurrencyText(
+                                value: _itemTotalPreview,
+                                duration: const Duration(milliseconds: 220),
                                 style: const TextStyle(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
@@ -333,7 +426,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                         ),
                         const SizedBox(height: 16),
 
-                        // Checkbox Sertakan dalam skenario
                         SwitchListTile(
                           contentPadding: EdgeInsets.zero,
                           title: const Text(
@@ -350,7 +442,6 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                         ),
                         const SizedBox(height: 8),
 
-                        // Catatan
                         TextFormField(
                           controller: _notesController,
                           maxLines: 2,
@@ -366,11 +457,21 @@ class _ScenarioItemFormScreenState extends State<ScenarioItemFormScreen> {
                 const SizedBox(height: 24),
 
                 AppButton(
-                  label: 'Simpan Item Kebutuhan',
-                  icon: Icons.check,
+                  label: _isEditing ? 'Simpan Perubahan Item' : 'Simpan Item Kebutuhan',
+                  icon: PhosphorIconsBold.check,
                   isLoading: _isLoading,
                   onPressed: _saveItem,
                 ),
+                if (_isEditing) ...[
+                  const SizedBox(height: 10),
+                  AppButton.ghost(
+                    label: 'Hapus Item dari Skenario',
+                    icon: PhosphorIconsDuotone.trash,
+                    foregroundColor: AppColors.statusRejectedText,
+                    borderColor: AppColors.statusRejectedBorder,
+                    onPressed: _isLoading ? null : _deleteItem,
+                  ),
+                ],
               ],
             ),
           ),
