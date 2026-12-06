@@ -1,10 +1,16 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/scenario_comparison_chart.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
+import '../../core/widgets/status_badge.dart';
+import '../organization/budget_version_list_screen.dart';
 import '../organization/models/event_model.dart';
 import '../organization/models/organization_model.dart';
 import 'models/scenario_model.dart';
@@ -34,6 +40,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
   List<ScenarioModel>? _scenarios;
   bool _isLoading = true;
   String? _errorMessage;
+  String? _mutatingItemId;
 
   @override
   void initState() {
@@ -71,9 +78,9 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
   Future<void> _confirmSubmit(ScenarioModel scenario) async {
     final confirmed = await ConfirmationDialog.show(
       context,
-      title: 'Ajukan Skenario?',
+      title: 'Ajukan Skenario ke Bendahara?',
       message:
-          'Skenario "${scenario.name}" akan dibekukan menjadi versi draf anggaran dan diajukan ke Bendahara untuk diverifikasi. Tindakan ini tidak dapat dibatalkan.',
+          'Skenario "${scenario.name}" senilai ${CurrencyFormatter.format(scenario.scenarioTotal)} akan dibekukan menjadi versi rancangan anggaran untuk direview Bendahara.',
       confirmLabel: 'Ya, Ajukan',
       confirmColor: AppColors.forest,
     );
@@ -102,20 +109,69 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
     }
   }
 
+  Future<void> _toggleItemIncluded(ScenarioModel sc, ScenarioItemModel item) async {
+    if (sc.isSubmitted) return;
+    setState(() => _mutatingItemId = item.id);
+    try {
+      await _service.updateScenarioItem(
+        scenarioId: sc.id,
+        itemId: item.id,
+        isIncluded: !item.isIncluded,
+      );
+      if (!mounted) return;
+      await _fetchScenarios();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: AppColors.statusRejectedText,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _mutatingItemId = null);
+    }
+  }
+
+  Future<void> _openItemForm(ScenarioModel sc, {ScenarioItemModel? item}) async {
+    final res = await Navigator.of(context).push<bool>(
+      SmoothPageRoute(
+        builder: (_) => ScenarioItemFormScreen(
+          organization: widget.organization,
+          event: widget.event,
+          scenarioId: sc.id,
+          scenarioName: sc.name,
+          initialItem: item,
+        ),
+      ),
+    );
+    if (res == true) _fetchScenarios();
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: AppColors.cloud,
       appBar: AppBar(
         title: const Text('Scenario Lab'),
+        leading: IconButton(
+          icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft, size: 22),
+          tooltip: 'Kembali',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         actions: [
           if (_scenarios != null && _scenarios!.length < 3)
             IconButton(
-              icon: const Icon(Icons.add_circle_outline, color: AppColors.forest),
+              icon: const PhosphorIcon(
+                PhosphorIconsDuotone.plusCircle,
+                color: AppColors.forest,
+                size: 24,
+                duotoneSecondaryColor: AppColors.growth,
+              ),
               tooltip: 'Buat Skenario Baru',
               onPressed: () async {
                 final res = await Navigator.of(context).push<bool>(
-                  MaterialPageRoute(
+                  SmoothPageRoute(
                     builder: (_) => ScenarioCreateScreen(
                       organization: widget.organization,
                       event: widget.event,
@@ -139,7 +195,10 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat data simulasi skenario anggaran...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 2)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -151,13 +210,14 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
 
     if (_scenarios == null || _scenarios!.isEmpty) {
       return EmptyStateView(
-        icon: Icons.science_outlined,
+        icon: PhosphorIconsDuotone.slidersHorizontal,
         title: 'Belum Ada Skenario',
-        description: 'Buat hingga 3 skenario anggaran untuk membandingkan opsi biaya sebelum diajukan ke Bendahara.',
+        description:
+            'Buat hingga 3 skenario anggaran untuk membandingkan opsi biaya sebelum diajukan ke Bendahara.',
         actionLabel: 'Buat Skenario Pertama',
         onAction: () async {
           final res = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(
+            SmoothPageRoute(
               builder: (_) => ScenarioCreateScreen(
                 organization: widget.organization,
                 event: widget.event,
@@ -169,6 +229,8 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
       );
     }
 
+    final availableFunds = double.tryParse(widget.event.availableFunds) ?? 0;
+
     return ListView(
       padding: const EdgeInsets.all(16.0),
       children: [
@@ -177,21 +239,26 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
             color: AppColors.statusPartialBg,
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(10),
             border: Border.all(color: AppColors.statusPartialBorder),
           ),
           child: const Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(Icons.warning_amber_rounded, size: 20, color: AppColors.warning),
+              PhosphorIcon(
+                PhosphorIconsDuotone.info,
+                size: 20,
+                color: AppColors.statusPartialText,
+              ),
               SizedBox(width: 10),
               Expanded(
                 child: Text(
-                  'Skenario bukan anggaran resmi sampai disetujui Bendahara. Gunakan perbandingan di bawah untuk memilih opsi terbaik.',
+                  'Skenario belum menjadi anggaran resmi sebelum diajukan dan disetujui Bendahara. Ketuk item untuk mengubah nominal atau mengecualikan item jika defisit.',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
                     color: AppColors.statusPartialText,
+                    height: 1.35,
                   ),
                 ),
               ),
@@ -217,10 +284,109 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
             ),
           ),
         ),
-        const SizedBox(height: 16),
 
-        // Daftar Kartu Skenario
-        ..._scenarios!.map((sc) => _buildScenarioCard(sc)),
+        // Grafik & perbandingan cepat jika ada 2+ skenario
+        if (_scenarios!.length >= 2) ...[
+          const SizedBox(height: 16),
+          StaggeredEntrance(
+            index: 0,
+            child: ScenarioComparisonChart(
+              scenarios: _scenarios!,
+              availableFunds: availableFunds,
+            ),
+          ),
+          const SizedBox(height: 14),
+          _buildComparisonSection(_scenarios!),
+        ],
+
+        const SizedBox(height: 16),
+        ...List.generate(_scenarios!.length, (i) {
+          return StaggeredEntrance(
+            index: i + 1,
+            child: _buildScenarioCard(_scenarios![i]),
+          );
+        }),
+      ],
+    );
+  }
+
+  Widget _buildComparisonSection(List<ScenarioModel> scenarios) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text(
+          'Perbandingan Cepat Skenario',
+          style: TextStyle(
+            fontSize: 14,
+            fontWeight: FontWeight.w700,
+            color: AppColors.forest,
+          ),
+        ),
+        const SizedBox(height: 8),
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: scenarios.map((sc) {
+              return Container(
+                width: 210,
+                margin: const EdgeInsets.only(right: 10),
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: AppColors.surface,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: sc.isDeficit ? AppColors.statusRejectedBorder : AppColors.border,
+                    width: sc.isDeficit ? 1.5 : 1,
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sc.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.forest,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      CurrencyFormatter.format(sc.scenarioTotal),
+                      style: AppTheme.moneyStyle.copyWith(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w700,
+                        color: sc.isDeficit ? AppColors.statusRejectedText : AppColors.forest,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      sc.isDeficit
+                          ? 'Defisit ${CurrencyFormatter.format(sc.fundGap.abs())}'
+                          : 'Sisa +${CurrencyFormatter.format(sc.fundGap)}',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: sc.isDeficit
+                            ? AppColors.statusRejectedText
+                            : AppColors.statusApprovedText,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      sc.costPerParticipant != null
+                          ? '${CurrencyFormatter.format(sc.costPerParticipant!)} / peserta'
+                          : '${sc.participantCount} peserta',
+                      style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+                    ),
+                  ],
+                ),
+              );
+            }).toList(),
+          ),
+        ),
       ],
     );
   }
@@ -259,7 +425,10 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                     ],
                   ),
                 ),
-                if (sc.isDeficit)
+                const SizedBox(width: 8),
+                if (sc.isSubmitted)
+                  const StatusBadge(status: 'submitted')
+                else if (sc.isDeficit)
                   Container(
                     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                     decoration: BoxDecoration(
@@ -270,7 +439,11 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.trending_down, size: 14, color: AppColors.statusRejectedText),
+                        PhosphorIcon(
+                          PhosphorIconsBold.trendDown,
+                          size: 14,
+                          color: AppColors.statusRejectedText,
+                        ),
                         SizedBox(width: 4),
                         Text(
                           'Defisit',
@@ -287,7 +460,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Metrik Skenario (jarak 8px antar baris sesuai skala spacing DESIGN.md)
+            // Metrik Skenario
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
@@ -347,110 +520,178 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
             ),
             const SizedBox(height: 14),
 
-            // Item preview summary
+            // Daftar item lengkap dengan toggle include & edit
             if (sc.items.isNotEmpty) ...[
-              Text(
-                'Daftar Kebutuhan (${sc.items.length} item):',
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 6),
-              ...sc.items.take(3).map((it) => Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2.0),
-                    child: _buildResponsiveKeyValueRow(
-                      label:
-                          '› ${it.name} (${it.quantity.toStringAsFixed(it.quantity.truncateToDouble() == it.quantity ? 0 : 1)}x)',
-                      labelStyle: TextStyle(
-                        fontSize: 12,
-                        color: it.isIncluded ? AppColors.forest : AppColors.textSecondary,
-                        decoration: it.isIncluded ? null : TextDecoration.lineThrough,
-                      ),
-                      value: CurrencyFormatter.format(it.itemTotal),
-                      valueStyle: AppTheme.moneyStyle.copyWith(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: it.isIncluded ? AppColors.forest : AppColors.textSecondary,
-                      ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    'Daftar Kebutuhan (${sc.items.length} item)',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.forest,
                     ),
-                  )),
-              if (sc.items.length > 3)
-                Padding(
-                  padding: const EdgeInsets.only(top: 4.0),
-                  child: Text(
-                    '+ ${sc.items.length - 3} item lainnya...',
-                    style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
                   ),
-                ),
-              const SizedBox(height: 14),
+                  if (!sc.isSubmitted)
+                    const Text(
+                      'Ketuk item untuk ubah',
+                      style: TextStyle(fontSize: 11, color: AppColors.textMuted),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ...sc.items.map((it) => _buildScenarioItemRow(sc, it)),
+              const SizedBox(height: 12),
             ],
 
             // Tombol Aksi
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final highScale = MediaQuery.textScalerOf(context).scale(14) > 18;
-                final stackButtons = constraints.maxWidth < 260 || highScale;
-                final addBtn = AppButton.ghost(
-                  label: 'Tambah Item',
-                  icon: Icons.add,
-                  size: AppButtonSize.compact,
-                  fullWidth: stackButtons,
-                  onPressed: () async {
-                    final res = await Navigator.of(context).push<bool>(
-                      MaterialPageRoute(
-                        builder: (_) => ScenarioItemFormScreen(
-                          organization: widget.organization,
-                          event: widget.event,
-                          scenarioId: sc.id,
-                          scenarioName: sc.name,
-                        ),
+            if (sc.isSubmitted)
+              AppButton.ghost(
+                label: 'Lihat Status di Versi Anggaran',
+                icon: PhosphorIconsDuotone.clockCounterClockwise,
+                size: AppButtonSize.compact,
+                fullWidth: true,
+                onPressed: () {
+                  Navigator.of(context).push(
+                    SmoothPageRoute(
+                      builder: (_) => BudgetVersionListScreen(
+                        organization: widget.organization,
+                        event: widget.event,
                       ),
-                    );
-                    if (res == true) _fetchScenarios();
-                  },
-                );
-                final submitBtn = AppButton(
-                  label: 'Ajukan ke Bendahara',
-                  icon: Icons.send_outlined,
-                  size: AppButtonSize.compact,
-                  backgroundColor: AppColors.forest,
-                  fullWidth: stackButtons,
-                  onPressed: sc.isDeficit
-                      ? () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Skenario defisit tidak dapat diajukan. Kurangi estimasi anggaran terlebih dahulu.',
+                    ),
+                  );
+                },
+              )
+            else
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final highScale = MediaQuery.textScalerOf(context).scale(14) > 18;
+                  final stackButtons = constraints.maxWidth < 260 || highScale;
+                  final addBtn = AppButton.ghost(
+                    label: 'Tambah Item',
+                    icon: PhosphorIconsBold.plus,
+                    size: AppButtonSize.compact,
+                    fullWidth: stackButtons,
+                    onPressed: () => _openItemForm(sc),
+                  );
+                  final submitBtn = AppButton(
+                    label: 'Ajukan ke Bendahara',
+                    icon: PhosphorIconsDuotone.paperPlaneTilt,
+                    size: AppButtonSize.compact,
+                    backgroundColor: AppColors.forest,
+                    fullWidth: stackButtons,
+                    onPressed: sc.isDeficit
+                        ? () {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'Skenario masih defisit. Nonaktifkan atau kurangi nominal item terlebih dahulu.',
+                                ),
+                                backgroundColor: AppColors.statusRejectedText,
                               ),
-                              backgroundColor: AppColors.statusRejectedText,
-                            ),
-                          );
-                        }
-                      : () => _confirmSubmit(sc),
-                );
+                            );
+                          }
+                        : () => _confirmSubmit(sc),
+                  );
 
-                if (stackButtons) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  if (stackButtons) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        addBtn,
+                        const SizedBox(height: 8),
+                        submitBtn,
+                      ],
+                    );
+                  }
+
+                  return Row(
                     children: [
-                      addBtn,
-                      const SizedBox(height: 8),
-                      submitBtn,
+                      Expanded(child: addBtn),
+                      const SizedBox(width: 8),
+                      Expanded(child: submitBtn),
                     ],
                   );
-                }
+                },
+              ),
+          ],
+        ),
+      ),
+    );
+  }
 
-                return Row(
-                  children: [
-                    Expanded(child: addBtn),
-                    const SizedBox(width: 8),
-                    Expanded(child: submitBtn),
-                  ],
-                );
-              },
+  Widget _buildScenarioItemRow(ScenarioModel sc, ScenarioItemModel it) {
+    final qtyText = it.quantity.toStringAsFixed(
+      it.quantity.truncateToDouble() == it.quantity ? 0 : 1,
+    );
+    final isBusy = _mutatingItemId == it.id;
+
+    return InkWell(
+      onTap: sc.isSubmitted ? null : () => _openItemForm(sc, item: it),
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: it.isIncluded ? AppColors.surface : AppColors.surfaceRaised,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: Row(
+          children: [
+            if (!sc.isSubmitted)
+              SizedBox(
+                width: 36,
+                height: 36,
+                child: isBusy
+                    ? const Padding(
+                        padding: EdgeInsets.all(8.0),
+                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.forest),
+                      )
+                    : Checkbox(
+                        value: it.isIncluded,
+                        activeColor: AppColors.forest,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                        onChanged: (_) => _toggleItemIncluded(sc, it),
+                      ),
+              ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    it.name,
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: it.isIncluded ? AppColors.forest : AppColors.textMuted,
+                      decoration: it.isIncluded ? null : TextDecoration.lineThrough,
+                    ),
+                  ),
+                  Text(
+                    '${it.category != null ? '${it.category} · ' : ''}$qtyText × ${CurrencyFormatter.format(it.estimatedUnitCost)}',
+                    style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                  ),
+                ],
+              ),
             ),
+            const SizedBox(width: 8),
+            Text(
+              CurrencyFormatter.format(it.itemTotal),
+              style: AppTheme.moneyStyle.copyWith(
+                fontSize: 13,
+                color: it.isIncluded ? AppColors.forest : AppColors.textMuted,
+              ),
+            ),
+            if (!sc.isSubmitted) ...[
+              const SizedBox(width: 4),
+              const PhosphorIcon(
+                PhosphorIconsRegular.pencilSimple,
+                size: 16,
+                color: AppColors.textMuted,
+              ),
+            ],
           ],
         ),
       ),
