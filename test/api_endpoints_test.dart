@@ -18,7 +18,7 @@ void main() {
   testWidgets('LoginScreen server settings dialog validates, saves, resets, and cancels', (tester) async {
     await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
 
-    final settingsBtn = find.byIcon(Icons.settings_outlined);
+    final settingsBtn = find.byTooltip('Pengaturan Server');
     expect(settingsBtn, findsOneWidget);
     expect(find.text('Masuk ke Akun'), findsOneWidget);
 
