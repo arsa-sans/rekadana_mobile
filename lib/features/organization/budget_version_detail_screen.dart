@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
@@ -6,9 +7,12 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../../core/widgets/rejection_reason_dialog.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/status_badge.dart';
+import '../../core/widgets/workflow_stepper_card.dart';
 import 'budget_service.dart';
 import 'models/budget_version_model.dart';
 import 'models/event_model.dart';
@@ -192,7 +196,7 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
         appBar: AppBar(
           title: Text(_detail != null ? 'Versi #${_detail!.version.versionNumber}' : 'Detail Versi Anggaran'),
           leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
+            icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft, size: 22),
             tooltip: 'Kembali',
             onPressed: () => Navigator.of(context).pop(_hasMutated),
           ),
@@ -210,7 +214,10 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat rincian versi anggaran...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 3)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -222,7 +229,7 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
 
     if (_detail == null) {
       return const EmptyStateView(
-        icon: Icons.error_outline,
+        icon: PhosphorIconsDuotone.warningCircle,
         title: 'Versi Anggaran Tidak Ditemukan',
         description: 'Data versi anggaran tidak tersedia atau telah dihapus.',
       );
@@ -249,9 +256,13 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
                 borderRadius: BorderRadius.circular(6),
                 border: Border.all(color: AppColors.growth),
               ),
-              child: const Row(
+                  child: const Row(
                 children: [
-                  Icon(Icons.verified_outlined, size: 20, color: AppColors.forest),
+                  PhosphorIcon(
+                    PhosphorIconsFill.sealCheck,
+                    size: 20,
+                    color: AppColors.forest,
+                  ),
                   SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -313,7 +324,11 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
                   if (version.submittedAt != null) ...[
                     Row(
                       children: [
-                        const Icon(Icons.schedule, size: 14, color: AppColors.textMuted),
+                        const PhosphorIcon(
+                          PhosphorIconsRegular.clock,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
@@ -329,7 +344,11 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
                   if (version.reviewedAt != null) ...[
                     Row(
                       children: [
-                        const Icon(Icons.person_outline, size: 14, color: AppColors.textMuted),
+                        const PhosphorIcon(
+                          PhosphorIconsRegular.user,
+                          size: 14,
+                          color: AppColors.textMuted,
+                        ),
                         const SizedBox(width: 4),
                         Expanded(
                           child: Text(
@@ -355,7 +374,11 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
                         ),
                         child: const Row(
                           children: [
-                            Icon(Icons.lock_outlined, size: 15, color: AppColors.statusPartialText),
+                            PhosphorIcon(
+                              PhosphorIconsDuotone.lockKey,
+                              size: 15,
+                              color: AppColors.statusPartialText,
+                            ),
                             SizedBox(width: 6),
                             Expanded(
                               child: Text(
@@ -471,6 +494,48 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
                 ],
               );
             },
+          ),
+          const SizedBox(height: 16),
+
+          // Visualisasi Progres Persetujuan RAB
+          StaggeredEntrance(
+            index: 1,
+            child: WorkflowStepperCard(
+              heading: 'Status Pengesahan Versi #${version.versionNumber}',
+              badgeText: version.statusLabel,
+              steps: [
+                WorkflowStepItem(
+                  title: 'Snapshot Disusun & Diajukan',
+                  subtitle: version.submittedByName != null
+                      ? 'Diajukan oleh ${version.submittedByName}'
+                      : 'Dibekukan dari Scenario Lab',
+                  isCompleted: true,
+                ),
+                WorkflowStepItem(
+                  title: 'Review Bendahara',
+                  subtitle: version.isSubmitted
+                      ? 'Menunggu verifikasi Bendahara'
+                      : (version.reviewedByName != null
+                          ? 'Diperiksa oleh ${version.reviewedByName}'
+                          : 'Pemeriksaan selesai'),
+                  isCompleted: version.isApproved || version.isRejected,
+                  isActive: version.isSubmitted,
+                  isRejected: version.isRejected,
+                ),
+                WorkflowStepItem(
+                  title: version.isRejected
+                      ? 'Versi Ditolak'
+                      : 'Anggaran Resmi Aktif',
+                  subtitle: version.isApproved
+                      ? 'Menjadi batas resmi pengajuan pengeluaran'
+                      : version.isRejected
+                          ? 'Perbaiki skenario lalu ajukan versi baru'
+                          : 'Aktif setelah disetujui Bendahara',
+                  isCompleted: version.isApproved,
+                  isRejected: version.isRejected,
+                ),
+              ],
+            ),
           ),
           const SizedBox(height: 16),
 
@@ -740,7 +805,12 @@ class _BudgetVersionDetailScreenState extends State<BudgetVersionDetailScreen> {
           children: [
             Row(
               children: [
-                const Icon(Icons.compare_arrows, size: 18, color: AppColors.forest),
+                const PhosphorIcon(
+                  PhosphorIconsDuotone.arrowsLeftRight,
+                  size: 18,
+                  color: AppColors.forest,
+                  duotoneSecondaryColor: AppColors.growth,
+                ),
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
