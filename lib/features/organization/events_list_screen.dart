@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/currency_input_field.dart';
+import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../approval/bendahara_review_screen.dart';
 import '../expenses/expense_create_screen.dart';
@@ -295,7 +298,11 @@ class _EventsListScreenState extends State<EventsListScreen> {
         title: Text(widget.organization.name),
         actions: [
           IconButton(
-            icon: const Icon(Icons.swap_horiz, color: AppColors.textSecondary),
+            icon: const PhosphorIcon(
+              PhosphorIconsRegular.arrowsLeftRight,
+              color: AppColors.textSecondary,
+              size: 22,
+            ),
             tooltip: 'Ganti Organisasi',
             onPressed: () => Navigator.of(context).pop(),
           ),
@@ -318,11 +325,21 @@ class _EventsListScreenState extends State<EventsListScreen> {
           ),
         ),
       ),
-      floatingActionButton: (widget.organization.isKetua || widget.organization.isBendahara)
+      floatingActionButton: widget.organization.isKetua
           ? FloatingActionButton.extended(
               onPressed: _showCreateEventDialog,
-              icon: const Icon(Icons.add, color: AppColors.onPrimary),
-              label: const Text('Buat Kegiatan', style: TextStyle(color: AppColors.onPrimary)),
+              icon: const PhosphorIcon(
+                PhosphorIconsBold.plus,
+                color: AppColors.onPrimary,
+                size: 18,
+              ),
+              label: const Text(
+                'Buat Kegiatan',
+                style: TextStyle(
+                  color: AppColors.onPrimary,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               backgroundColor: AppColors.forest,
             )
           : null,
@@ -338,7 +355,10 @@ class _EventsListScreenState extends State<EventsListScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat daftar kegiatan organisasi...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 3)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -350,7 +370,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
 
     if (_events == null || _events!.isEmpty) {
       return const EmptyStateView(
-        icon: Icons.event_note_outlined,
+        icon: PhosphorIconsDuotone.calendarCheck,
         title: 'Belum Ada Kegiatan',
         description: 'Organisasi ini belum memiliki agenda kegiatan yang aktif.',
       );
@@ -373,7 +393,11 @@ class _EventsListScreenState extends State<EventsListScreen> {
             ),
             child: const Row(
               children: [
-                Icon(Icons.sync_problem_outlined, size: 16, color: AppColors.statusPartialText),
+                PhosphorIcon(
+                  PhosphorIconsBold.arrowsClockwise,
+                  size: 16,
+                  color: AppColors.statusPartialText,
+                ),
                 SizedBox(width: 8),
                 Expanded(
                   child: Text(
@@ -388,13 +412,16 @@ class _EventsListScreenState extends State<EventsListScreen> {
         final eventIndex = showPartialErrorBanner ? index - 1 : index;
         final event = _events![eventIndex];
         final report = _reportsMap[event.id];
-        return _buildEventCard(event, report);
+        return StaggeredEntrance(
+          index: eventIndex,
+          child: _buildEventCard(event, report),
+        );
       },
     );
   }
 
   Widget _buildEventCard(EventModel event, BudgetVsActualReportModel? report) {
-    final canReview = widget.organization.isBendahara || widget.organization.isKetua;
+    final canReview = widget.organization.isBendahara;
     final remainingVal = double.tryParse(report?.remainingControlBudget ?? '0') ?? 0;
 
     final isReportLoading = _reportLoadingMap[event.id] ?? false;
@@ -440,7 +467,11 @@ class _EventsListScreenState extends State<EventsListScreen> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.people_outline, size: 14, color: AppColors.forest),
+                      const PhosphorIcon(
+                        PhosphorIconsDuotone.usersThree,
+                        size: 14,
+                        color: AppColors.forest,
+                      ),
                       const SizedBox(width: 4),
                       Flexible(
                         child: Text(
@@ -546,10 +577,10 @@ class _EventsListScreenState extends State<EventsListScreen> {
             // Hierarki 3 tingkat aksi: Utama (Forest penuh), Sekunder (50:50 Ghost), Tersier (50:50 Text)
             AppButton(
               label: 'Ajukan Pengeluaran Lapangan',
-              icon: Icons.add_circle_outline,
+              icon: PhosphorIconsDuotone.plusCircle,
               onPressed: () async {
                 final res = await Navigator.of(context).push(
-                  MaterialPageRoute(
+                  SmoothPageRoute(
                     builder: (_) => ExpenseCreateScreen(
                       organization: widget.organization,
                       event: event,
@@ -569,12 +600,12 @@ class _EventsListScreenState extends State<EventsListScreen> {
                 final stackSecondary = canReview && (constraints.maxWidth < 260 || highScale);
                 final expenseListButton = AppButton.ghost(
                   label: 'Daftar Pengeluaran',
-                  icon: Icons.receipt_long_outlined,
+                  icon: PhosphorIconsDuotone.receipt,
                   size: AppButtonSize.compact,
                   fullWidth: !canReview || stackSecondary,
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
+                      SmoothPageRoute(
                         builder: (_) => ExpenseListScreen(
                           organization: widget.organization,
                           event: event,
@@ -590,18 +621,19 @@ class _EventsListScreenState extends State<EventsListScreen> {
 
                 final reviewButton = AppButton.ghost(
                   label: 'Review Bendahara',
-                  icon: Icons.rate_review_outlined,
+                  icon: PhosphorIconsDuotone.listChecks,
                   size: AppButtonSize.compact,
                   fullWidth: stackSecondary,
-                  onPressed: () {
-                    Navigator.of(context).push(
-                      MaterialPageRoute(
+                  onPressed: () async {
+                    final changed = await Navigator.of(context).push<bool>(
+                      SmoothPageRoute(
                         builder: (_) => BendaharaReviewScreen(
                           organization: widget.organization,
                           event: event,
                         ),
                       ),
                     );
+                    if (changed == true) _fetchEvents();
                   },
                 );
 
@@ -632,10 +664,10 @@ class _EventsListScreenState extends State<EventsListScreen> {
                 final highScale = MediaQuery.textScalerOf(context).scale(14) > 18;
                 final scenarioBtn = _buildTertiaryAction(
                   label: 'Scenario Lab',
-                  icon: Icons.science_outlined,
+                  icon: PhosphorIconsDuotone.slidersHorizontal,
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
+                      SmoothPageRoute(
                         builder: (_) => ScenarioListScreen(
                           organization: widget.organization,
                           event: event,
@@ -646,10 +678,10 @@ class _EventsListScreenState extends State<EventsListScreen> {
                 );
                 final versionBtn = _buildTertiaryAction(
                   label: 'Versi Anggaran',
-                  icon: Icons.history_edu_outlined,
+                  icon: PhosphorIconsDuotone.sealCheck,
                   onPressed: () {
                     Navigator.of(context).push(
-                      MaterialPageRoute(
+                      SmoothPageRoute(
                         builder: (_) => BudgetVersionListScreen(
                           organization: widget.organization,
                           event: event,
@@ -686,7 +718,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
 
   Widget _buildTertiaryAction({
     required String label,
-    required IconData icon,
+    required Object icon,
     required VoidCallback onPressed,
   }) {
     return TextButton(
@@ -701,7 +733,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
         mainAxisAlignment: MainAxisAlignment.center,
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 18, color: AppColors.forest),
+          PhosphorIcon(icon, size: 18, color: AppColors.forest),
           const SizedBox(width: 6),
           Flexible(
             child: Text(
@@ -777,15 +809,8 @@ class _EventsListScreenState extends State<EventsListScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label, maxLines: 1, style: const TextStyle(fontSize: 11, color: AppColors.textSecondary)),
-          const SizedBox(height: 4),
-          Container(
-            height: 14,
-            width: 72,
-            decoration: BoxDecoration(
-              color: AppColors.border,
-              borderRadius: BorderRadius.circular(4),
-            ),
-          ),
+          const SizedBox(height: 6),
+          const ShimmerBox(width: 82, height: 14),
         ],
       ),
     );
@@ -793,14 +818,14 @@ class _EventsListScreenState extends State<EventsListScreen> {
 
   // D.1: Placeholder saat event belum punya anggaran resmi
   Widget _buildNoBudgetPlaceholder() {
-    return Row(
+    return const Row(
       children: [
-        const Icon(Icons.info_outline, size: 16, color: AppColors.textSecondary),
-        const SizedBox(width: 8),
+        PhosphorIcon(PhosphorIconsDuotone.info, size: 16, color: AppColors.textSecondary),
+        SizedBox(width: 8),
         Expanded(
           child: Text(
             'Belum ada anggaran resmi untuk kegiatan ini.',
-            style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
           ),
         ),
       ],
