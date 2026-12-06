@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/widgets/app_button.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../organization/models/event_model.dart';
 import '../organization/models/organization_model.dart';
 import 'scenario_item_form_screen.dart';
@@ -64,7 +66,7 @@ class _ScenarioCreateScreenState extends State<ScenarioCreateScreen> {
 
       // Buka form tambah item untuk skenario yang baru saja dibuat
       final addedItem = await Navigator.of(context).push<bool>(
-        MaterialPageRoute(
+        SmoothPageRoute(
           builder: (_) => ScenarioItemFormScreen(
             organization: widget.organization,
             event: widget.event,
@@ -218,7 +220,7 @@ class _ScenarioCreateScreenState extends State<ScenarioCreateScreen> {
                   // Panah arah menandai alur lanjut langsung ke form tambah item skenario (R-08).
                   AppButton(
                     label: 'Simpan dan Tambah Item',
-                    icon: Icons.arrow_forward,
+                    icon: PhosphorIconsBold.arrowRight,
                     isLoading: _isLoading,
                     onPressed: _submitForm,
                   ),
