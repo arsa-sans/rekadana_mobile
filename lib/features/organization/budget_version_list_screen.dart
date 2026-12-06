@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
@@ -6,7 +7,9 @@ import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
 import '../../core/widgets/rejection_reason_dialog.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/status_badge.dart';
 import 'budget_service.dart';
@@ -174,6 +177,11 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
       backgroundColor: AppColors.cloud,
       appBar: AppBar(
         title: const Text('Riwayat Versi Anggaran'),
+        leading: IconButton(
+          icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft, size: 22),
+          tooltip: 'Kembali',
+          onPressed: () => Navigator.of(context).pop(),
+        ),
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(24),
           child: Padding(
@@ -204,7 +212,10 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat histori versi anggaran...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 3)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -216,7 +227,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
 
     if (_versions.isEmpty) {
       return const EmptyStateView(
-        icon: Icons.history_toggle_off,
+        icon: PhosphorIconsDuotone.clockCounterClockwise,
         title: 'Belum Ada Versi Anggaran',
         description:
             'Versi anggaran dibuat saat skenario diajukan dari Scenario Lab untuk persetujuan Bendahara.',
@@ -228,7 +239,10 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
       itemCount: _versions.length,
       itemBuilder: (ctx, index) {
         final version = _versions[index];
-        return _buildVersionCard(version);
+        return StaggeredEntrance(
+          index: index,
+          child: _buildVersionCard(version),
+        );
       },
     );
   }
@@ -238,64 +252,69 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
     final isSelfSubmission = version.submittedBy == _currentUserId;
     final isApprovedActive = version.isApproved;
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 16),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(
-          color: isApprovedActive ? AppColors.growth : AppColors.border,
-          width: isApprovedActive ? 1.5 : 1.0,
+    return PressScaleFeedback(
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 16),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(
+            color: isApprovedActive ? AppColors.growth : AppColors.border,
+            width: isApprovedActive ? 1.5 : 1.0,
+          ),
         ),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(10),
-        onTap: () async {
-          final changed = await Navigator.of(context).push<bool>(
-            MaterialPageRoute(
-              builder: (_) => BudgetVersionDetailScreen(
-                organization: widget.organization,
-                event: widget.event,
-                versionId: version.id,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: () async {
+            final changed = await Navigator.of(context).push<bool>(
+              SmoothPageRoute(
+                builder: (_) => BudgetVersionDetailScreen(
+                  organization: widget.organization,
+                  event: widget.event,
+                  versionId: version.id,
+                ),
               ),
-            ),
-          );
-          if (changed == true) {
-            _fetchVersions();
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Banner Versi Resmi Aktif
-              if (isApprovedActive) ...[
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  margin: const EdgeInsets.only(bottom: 12),
-                  decoration: BoxDecoration(
-                    color: AppColors.mint,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.growth),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.verified_outlined, size: 18, color: AppColors.forest),
-                      SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          'Anggaran Resmi Aktif (Batas Komitmen Kegiatan)',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.forest,
+            );
+            if (changed == true) {
+              _fetchVersions();
+            }
+          },
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Banner Versi Resmi Aktif
+                if (isApprovedActive) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                    margin: const EdgeInsets.only(bottom: 12),
+                    decoration: BoxDecoration(
+                      color: AppColors.mint,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: AppColors.growth),
+                    ),
+                    child: const Row(
+                      children: [
+                        PhosphorIcon(
+                          PhosphorIconsFill.sealCheck,
+                          size: 18,
+                          color: AppColors.forest,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Anggaran Resmi Aktif (Batas Komitmen Kegiatan)',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.forest,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
 
               // Header: Nomor Versi & Status
               LayoutBuilder(
@@ -362,7 +381,11 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
               if (version.submittedAt != null) ...[
                 Row(
                   children: [
-                    const Icon(Icons.schedule, size: 14, color: AppColors.textMuted),
+                    const PhosphorIcon(
+                      PhosphorIconsRegular.clock,
+                      size: 14,
+                      color: AppColors.textMuted,
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
@@ -379,7 +402,11 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
               if (version.reviewedAt != null) ...[
                 Row(
                   children: [
-                    const Icon(Icons.person_outline, size: 14, color: AppColors.textMuted),
+                    const PhosphorIcon(
+                      PhosphorIconsRegular.user,
+                      size: 14,
+                      color: AppColors.textMuted,
+                    ),
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
@@ -547,7 +574,11 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.lock_outlined, size: 15, color: AppColors.statusPartialText),
+                      PhosphorIcon(
+                        PhosphorIconsDuotone.lockKey,
+                        size: 15,
+                        color: AppColors.statusPartialText,
+                      ),
                       SizedBox(width: 6),
                       Expanded(
                         child: Text(
@@ -576,8 +607,12 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
                       ),
                     ),
                   ),
-                  SizedBox(width: 2),
-                  Icon(Icons.chevron_right, size: 16, color: AppColors.forest),
+                  SizedBox(width: 4),
+                  PhosphorIcon(
+                    PhosphorIconsRegular.caretRight,
+                    size: 14,
+                    color: AppColors.forest,
+                  ),
                 ],
               ),
 
@@ -628,6 +663,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
             ],
           ),
         ),
+      ),
       ),
     );
   }
