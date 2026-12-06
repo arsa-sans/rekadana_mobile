@@ -40,6 +40,8 @@ class ScenarioModel {
   final String id;
   final String name;
   final String? description;
+  final bool isArchived;
+  final bool isSubmitted;
   final int participantCount;
   final double availableFunds;
   final double scenarioTotal;
@@ -53,6 +55,8 @@ class ScenarioModel {
     required this.id,
     required this.name,
     this.description,
+    this.isArchived = false,
+    this.isSubmitted = false,
     required this.participantCount,
     required this.availableFunds,
     required this.scenarioTotal,
@@ -69,6 +73,8 @@ class ScenarioModel {
       id: json['id'] as String,
       name: json['name'] as String,
       description: json['description'] as String?,
+      isArchived: json['isArchived'] as bool? ?? false,
+      isSubmitted: json['isSubmitted'] as bool? ?? false,
       participantCount: json['participantCount'] as int? ?? 0,
       availableFunds: double.tryParse(json['availableFunds']?.toString() ?? '0') ?? 0,
       scenarioTotal: double.tryParse(json['scenarioTotal']?.toString() ?? '0') ?? 0,
