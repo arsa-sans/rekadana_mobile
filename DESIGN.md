@@ -220,25 +220,25 @@ Tidak ada shadow besar floating di semua card. Shadow hanya pada card di atas ba
 
 ## 7. Ikon
 
-Library: **Lucide React** (web) / **Material Icons** (Flutter)
-
-Alasan Lucide: stroke style yang clean, sudah dipakai di codebase. Bukan pilihan "AI default" — dipilih karena konsisten dengan gaya garis yang cocok untuk palette Forest.
+Library: **Phosphor Icons (`phosphoricons_flutter`)**, dipilih dengan pertimbangan sadar (R-04):
+- Memiliki 6 ketebalan grafis (`regular`, `bold`, `fill`, `duotone`, dll.), khususnya gaya **Duotone** (kombinasi stroke `#153D35` dengan fill halus `#EAF5F0` / `#35B88A`) yang selaras dengan karakter visual aplikasi keuangan modern dan berbeda dari gaya garis tipis generik bawaan AI (Lucide/Material standar).
+- Pasangan **Regular** (tidak aktif) dan **Fill** (aktif) memberi kejelasan status navigasi tanpa perlu ornamen berlebih.
+- Kustom `CustomPainter` digunakan untuk ilustrasi/grafik data finansial (ring progress, gauge realisasi, arsitektur diagonal hero) yang benar-benar mewakili angka proyek.
 
 Aturan (R-04):
-- Ikon harus relevan dengan konten yang diwakili
-- Jangan pakai: Sparkle, Star, Magic, Lightning sebagai ikon fitur
-- Ikon selalu berpasangan dengan label teks (aksesibilitas)
-- Ukuran minimum ikon interaktif: 20px (bukan 16px)
+- Ikon harus relevan dengan konten keuangan dan operasional kepanitiaan
+- Dilarang memakai ikon generik AI: Sparkle, Star, Magic, Lightning, Diamond, Orb, Robot
+- Ikon interaktif selalu berpasangan dengan label teks atau `tooltip` / `Semantics` yang jelas
+- Ukuran minimum ikon interaktif: 20px dengan area sentuh minimal 44×44dp
 
-Ikon yang disetujui per domain:
-- Anggaran: `Calculator`, `FileText`, `DollarSign`
-- Kegiatan: `Calendar`, `Users`
-- Pengeluaran: `Receipt`, `ShoppingCart`
-- Pembayaran: `CreditCard`, `CheckCircle`
-- Laporan: `BarChart2`, `Download`
-- Upload bukti: `Upload`, `Paperclip`
-- Approve: `CheckCircle` (hijau)
-- Reject: `XCircle` (merah)
+Pemetaan ikon utama per domain (Phosphor):
+- Beranda / Kas: `PhosphorIcons.wallet` (Regular/Fill), `PhosphorIconsDuotone.vault`
+- Anggaran & RAB: `PhosphorIconsDuotone.calculator`, `PhosphorIconsDuotone.sealCheck`, `PhosphorIconsDuotone.scales`
+- Kegiatan: `PhosphorIconsDuotone.calendarCheck`, `PhosphorIconsDuotone.flagBanner`
+- Pengeluaran & Nota: `PhosphorIconsDuotone.receipt`, `PhosphorIconsDuotone.invoice`, `PhosphorIconsDuotone.cameraPlus`
+- Perencanaan & Skenario: `PhosphorIconsDuotone.slidersHorizontal`, `PhosphorIconsDuotone.chartBar`, `PhosphorIconsDuotone.gitDiff`
+- Pembayaran & Pencairan: `PhosphorIconsDuotone.moneyWavy`, `PhosphorIconsDuotone.bank`, `PhosphorIconsDuotone.arrowUUpLeft`
+- Tim & Undangan: `PhosphorIconsDuotone.usersThree`, `PhosphorIconsDuotone.identificationBadge`, `PhosphorIconsDuotone.ticket`
 
 ---
 
@@ -260,18 +260,18 @@ Ikon yang disetujui per domain:
 
 ## 9. Liveliness Dials
 
-Menggunakan skala antislop Part 3:
+Menggunakan skala antislop Part 3 (diperbarui sesuai keputusan pemilik sesi 3 Desember 2026: **Pilihan 1: Motion terstruktur antislop tanpa loop dekoratif terus-menerus**):
 
 | Dial | Nilai | Alasan |
 |------|-------|--------|
-| ENERGY | 2 / 5 | Aplikasi keuangan perlu ketenangan — bukan flat, tapi bukan energik |
-| RHYTHM | 2 / 5 | Layout konsisten antar section, dengan variasi kecil yang disengaja |
-| MOTION | 1 / 5 | Animasi minimal — hanya transisi state yang punya tujuan UX |
+| ENERGY | 3 / 5 | Tampilan hidup dan berkarakter finansial tegas lewat hero Forest bertekstur, grafik interaktif, dan hierarki kontras tinggi |
+| RHYTHM | 3 / 5 | Komposisi antar section bervariasi sesuai peran data: hero saldo penuh, quick-action dock, grafik alokasi interaktif, lalu daftar aktivitas |
+| MOTION | 3 / 5 | Gerak terkoreografi yang melayani pemahaman angka (R-19): *count-up* nominal, pengisian grafik & ring progress, stepper alur persetujuan, *shimmer* kerangka loading, feedback tekan (*haptic* + skala halus), dan transisi tab/rute |
 
-**MOTION 1** berarti:
-- Tidak ada fade-up, float, bounce untuk semua elemen
-- Transisi yang boleh: `transition-colors` pada hover, `transition-opacity` saat loading state masuk/keluar
-- Modal: fade-in singkat (150ms) — bukan slide dramatis
+**Aturan MOTION 3 (tetap patuh R-19):**
+- **Dilarang** animasi berulang tanpa henti (*endless pulse/float/bounce*) pada elemen konten yang sudah selesai dimuat; shimmer hanya aktif selama state loading.
+- Setiap animasi memakai kurva presisi (`Curves.easeOutCubic`) berdurasi 180ms–700ms dengan tujuan UX yang tertulis jelas.
+- Tetap menonjolkan **satu titik fokus per layar** agar gerak membantu mata membaca angka utama, bukan saling berebut perhatian.
 
 ---
 
@@ -284,3 +284,15 @@ Menggunakan skala antislop Part 3:
 5. Tidak ada placeholder statistik seperti "500+ pengguna" (R-17)
 6. Tidak ada badge "Powered by AI" atau ornamen tanpa fungsi (R-09)
 7. Sidebar: Growth Green hanya untuk indikator item aktif, bukan untuk fill keseluruhan
+
+---
+
+## 11. Widget & Komponen Visual Interaktif (Mobile)
+
+Untuk menjaga aplikasi terasa hidup sekaligus patuh antislop (C-1 sampai C-5, R-04, R-19, R-25):
+- **`BudgetHeroCard`**: Kartu saldo utama Forest (`#153D35` ke `#0F2E28`) dengan tekstur garis diagonal halus (`ForestDiagonalPainter`) selaras Hero website, angka berjalan (*count-up* `tabularFigures`), dan meter/ring alokasi interaktif (Realisasi `#35B88A`, Komitmen `#F59E0B`, Sisa).
+- **`BudgetAllocationChart`**: Donut chart interaktif (`fl_chart`) untuk menjawab proporsi serapan per pos anggaran dengan sentuhan sorot segmen dan bacaan nominal tepat di tengah.
+- **`ScenarioComparisonChart`**: Bar chart perbandingan skenario di Scenario Lab & Tab Rencana dengan garis batas Pagu Dana agar kondisi surplus/defisit terbaca seketika.
+- **`WorkflowStepperCard`**: Indikator tahapan persetujuan bertingkat (*Diajukan -> Review -> Pencairan -> Lunas*) selaras visual alur di `HowItWorks.tsx` website.
+- **`ShimmerSkeleton`**: Placeholder loading berbentuk kartu asli (bukan spinner kosong di layar putih), hanya aktif selama proses fetch berlangsung.
+- **`TactilePressable` & `StaggeredEntrance`**: Feedback tekan berskala halus + haptic, serta animasi masuk berurutan satu kali (`Curves.easeOutCubic`, tanpa loop terus-menerus).
