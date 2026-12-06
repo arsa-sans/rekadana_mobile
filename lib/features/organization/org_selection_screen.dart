@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
+import '../../core/widgets/app_button.dart';
+import '../../core/widgets/architectural_pattern.dart';
 import '../../core/widgets/confirmation_dialog.dart';
+import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../auth/auth_service.dart';
 import '../auth/login_screen.dart';
-import 'events_list_screen.dart';
+import '../dashboard/main_shell_screen.dart';
+import 'member_service.dart';
 import 'models/organization_model.dart';
 import 'org_service.dart';
+import 'widgets/org_dialogs.dart';
 
 class OrgSelectionScreen extends StatefulWidget {
   final List<OrganizationModel>? initialOrganizations;
@@ -26,6 +33,7 @@ class OrgSelectionScreen extends StatefulWidget {
 
 class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
   final OrgService _orgService = OrgService();
+  final MemberService _memberService = MemberService();
   final AuthService _authService = AuthService();
   final SecureStorageService _storage = SecureStorageService();
 
@@ -91,7 +99,7 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
       await _authService.logout();
       if (!mounted) return;
       Navigator.of(context).pushAndRemoveUntil(
-        MaterialPageRoute(builder: (_) => const LoginScreen()),
+        SmoothPageRoute(builder: (_) => const LoginScreen()),
         (route) => false,
       );
     }
@@ -100,11 +108,30 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
   void _selectOrganization(OrganizationModel org) async {
     await _storage.saveContextIds(orgId: org.id);
     if (!mounted) return;
-    Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => EventsListScreen(organization: org),
+    Navigator.of(context).pushAndRemoveUntil(
+      SmoothPageRoute(
+        builder: (_) => MainShellScreen(initialOrgId: org.id),
       ),
+      (route) => false,
     );
+  }
+
+  Future<void> _handleCreateOrganization() async {
+    final created = await OrgDialogs.showCreateOrganizationDialog(
+      context,
+      _orgService,
+    );
+    if (created == null || !mounted) return;
+    _selectOrganization(created);
+  }
+
+  Future<void> _handleJoinOrganization() async {
+    final joined = await OrgDialogs.showJoinOrganizationDialog(
+      context,
+      _memberService,
+    );
+    if (joined == null || !mounted) return;
+    _selectOrganization(joined.organization);
   }
 
   String _userInitial(String name) {
@@ -135,7 +162,11 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
         title: const Text('Pilih Organisasi'),
         actions: [
           IconButton(
-            icon: const Icon(Icons.logout, color: AppColors.textSecondary),
+            icon: const PhosphorIcon(
+              PhosphorIconsRegular.signOut,
+              color: AppColors.textSecondary,
+              size: 22,
+            ),
             tooltip: 'Keluar',
             onPressed: _handleLogout,
           ),
@@ -153,7 +184,10 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
 
   Widget _buildBody() {
     if (_isLoading) {
-      return const LoadingView(message: 'Memuat daftar organisasi Anda...');
+      return ListView(
+        padding: const EdgeInsets.all(16),
+        children: const [ListCardSkeleton(itemCount: 3)],
+      );
     }
 
     if (_errorMessage != null) {
@@ -164,10 +198,29 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     }
 
     if (_organizations == null || _organizations!.isEmpty) {
-      return const EmptyStateView(
-        icon: Icons.corporate_fare_outlined,
-        title: 'Belum Ada Organisasi',
-        description: 'Akun Anda belum terdaftar sebagai anggota di organisasi manapun.',
+      return Center(
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              EmptyStateView(
+                icon: PhosphorIconsDuotone.buildings,
+                title: 'Belum Ada Organisasi',
+                description:
+                    'Buat organisasi baru untuk kepanitiaan Anda atau masukkan kode undangan yang dibagikan Ketua Kegiatan.',
+                actionLabel: 'Gabung dengan Kode',
+                onAction: _handleJoinOrganization,
+              ),
+              const SizedBox(height: 12),
+              AppButton.ghost(
+                label: 'Buat Organisasi Baru',
+                icon: PhosphorIconsDuotone.plusCircle,
+                onPressed: _handleCreateOrganization,
+              ),
+            ],
+          ),
+        ),
       );
     }
 
@@ -177,57 +230,98 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     return ListView(
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
       children: [
-        // Kartu sapaan memakai border seragam #D1E8DF tanpa left-border dekoratif (keputusan R-37).
-        Container(
-          padding: const EdgeInsets.all(16),
-          margin: const EdgeInsets.only(bottom: 20),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border, width: 1),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        StaggeredEntrance(
+          index: 0,
+          child: ForestDiagonalBackground(
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    height: 44,
-                    width: 44,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: AppColors.mint,
-                      shape: BoxShape.circle,
-                      border: Border.all(color: AppColors.border, width: 1),
-                    ),
-                    child: Text(
-                      _userInitial(displayName),
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Selamat datang, $displayName',
+                  Row(
+                    children: [
+                      Container(
+                        height: 46,
+                        width: 46,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: AppColors.growth,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          _userInitial(displayName),
                           style: const TextStyle(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
                             color: AppColors.forest,
                           ),
                         ),
-                        const SizedBox(height: 2),
-                        const Text(
-                          'Pilih organisasi untuk mengelola anggaran kegiatan',
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: AppColors.textSecondary,
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Selamat datang, $displayName',
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                                color: AppColors.onPrimary,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            const Text(
+                              'Pilih ruang organisasi untuk mengelola kegiatan dan kas.',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.mint,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        PhosphorIcon(
+                          PhosphorIconsDuotone.buildings,
+                          size: 20,
+                          color: AppColors.growth,
+                          duotoneSecondaryColor: AppColors.mint,
+                          duotoneSecondaryOpacity: 0.35,
+                        ),
+                        const SizedBox(width: 10),
+                        AnimatedCountText(
+                          count: orgCount,
+                          style: AppTheme.moneyLargeStyle.copyWith(
+                            fontSize: 20,
+                            color: AppColors.onPrimary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'organisasi aktif terdaftar',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.mint,
+                            ),
                           ),
                         ),
                       ],
@@ -235,40 +329,36 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.mint,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: AppColors.border, width: 1),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        StaggeredEntrance(
+          index: 1,
+          child: Row(
+            children: [
+              Expanded(
+                child: AppButton.ghost(
+                  label: 'Gabung Kode',
+                  icon: PhosphorIconsDuotone.ticket,
+                  size: AppButtonSize.compact,
+                  onPressed: _handleJoinOrganization,
                 ),
-                child: Row(
-                  children: [
-                    Text(
-                      '$orgCount',
-                      style: AppTheme.moneyLargeStyle.copyWith(
-                        fontSize: 22,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    const Expanded(
-                      child: Text(
-                        'organisasi terdaftar',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.forest,
-                        ),
-                      ),
-                    ),
-                  ],
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: AppButton(
+                  label: 'Buat Organisasi',
+                  icon: PhosphorIconsDuotone.plusCircle,
+                  size: AppButtonSize.compact,
+                  onPressed: _handleCreateOrganization,
                 ),
               ),
             ],
           ),
         ),
+        const SizedBox(height: 18),
 
         Padding(
           padding: const EdgeInsets.only(left: 4.0, bottom: 10.0),
@@ -302,7 +392,12 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
           ),
         ),
 
-        ..._organizations!.map((org) => _buildOrgCard(org)),
+        ...List.generate(_organizations!.length, (idx) {
+          return StaggeredEntrance(
+            index: idx + 2,
+            child: _buildOrgCard(_organizations![idx]),
+          );
+        }),
       ],
     );
   }
@@ -311,83 +406,103 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     final Color badgeBg;
     final Color badgeText;
     final Color badgeBorder;
+    final IconData roleIcon;
 
     if (org.isBendahara) {
       badgeBg = AppColors.statusApprovedBg;
       badgeText = AppColors.statusApprovedText;
       badgeBorder = AppColors.statusApprovedBorder;
+      roleIcon = PhosphorIconsBold.sealCheck;
     } else if (org.isKetua) {
       badgeBg = AppColors.mint;
       badgeText = AppColors.forest;
       badgeBorder = AppColors.border;
+      roleIcon = PhosphorIconsBold.slidersHorizontal;
     } else {
       badgeBg = AppColors.surfaceRaised;
       badgeText = AppColors.textSecondary;
       badgeBorder = AppColors.border;
+      roleIcon = PhosphorIconsBold.receipt;
     }
 
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      child: InkWell(
-        onTap: () => _selectOrganization(org),
-        borderRadius: BorderRadius.circular(10),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
-            children: [
-              Container(
-                height: 48,
-                width: 48,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  color: AppColors.forest,
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  _orgInitials(org.name),
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.onPrimary,
-                    letterSpacing: 0.4,
+    return PressScaleFeedback(
+      child: Card(
+        margin: const EdgeInsets.only(bottom: 12),
+        child: InkWell(
+          onTap: () => _selectOrganization(org),
+          borderRadius: BorderRadius.circular(10),
+          child: Padding(
+            padding: const EdgeInsets.all(16.0),
+            child: Row(
+              children: [
+                Container(
+                  height: 48,
+                  width: 48,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: AppColors.forest,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    _orgInitials(org.name),
+                    style: const TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.onPrimary,
+                      letterSpacing: 0.4,
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      org.name,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(
-                        color: badgeBg,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: badgeBorder, width: 1),
-                      ),
-                      child: Text(
-                        org.roleDisplayTitle,
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: badgeText,
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        org.name,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.forest,
                         ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: badgeBorder, width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PhosphorIcon(roleIcon, size: 12, color: badgeText),
+                            const SizedBox(width: 4),
+                            Text(
+                              org.roleDisplayTitle,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: badgeText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-              const Icon(Icons.chevron_right, color: AppColors.textSecondary, size: 22),
-            ],
+                const PhosphorIcon(
+                  PhosphorIconsRegular.caretRight,
+                  color: AppColors.textSecondary,
+                  size: 20,
+                ),
+              ],
+            ),
           ),
         ),
       ),
