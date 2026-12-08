@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../constants/app_colors.dart';
-import 'reka_motion.dart';
+import 'shimmer_skeleton.dart';
 
 enum AppButtonVariant {
   primary,
@@ -101,8 +101,7 @@ class AppButton extends StatelessWidget {
       fontSize: _isCompact ? 13 : 15,
       fontWeight: FontWeight.w600,
     );
-    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(6));
-    final isEnabled = onPressed != null && !isLoading;
+    final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(12));
 
     if (effectiveVariant == AppButtonVariant.ghost) {
       final fg = foregroundColor ?? AppColors.forest;
@@ -143,13 +142,10 @@ class AppButton extends StatelessWidget {
         }),
       );
 
-      return PressScaleFeedback(
-        enabled: isEnabled,
-        child: OutlinedButton(
-          onPressed: _wrappedOnPressed,
-          style: style,
-          child: _buildChild(effectiveContentColor),
-        ),
+      return OutlinedButton(
+        onPressed: _wrappedOnPressed,
+        style: style,
+        child: _buildChild(effectiveContentColor),
       );
     }
 
@@ -192,29 +188,41 @@ class AppButton extends StatelessWidget {
       }),
     );
 
-    return PressScaleFeedback(
-      enabled: isEnabled,
-      child: ElevatedButton(
-        onPressed: _wrappedOnPressed,
-        style: style,
-        child: _buildChild(effectiveContentColor),
-      ),
+    return ElevatedButton(
+      onPressed: _wrappedOnPressed,
+      style: style,
+      child: _buildChild(effectiveContentColor),
     );
   }
 
   Widget _buildChild(Color textColor) {
+    final effectiveVariant = _effectiveVariant;
+    final shimmerWidget = switch (effectiveVariant) {
+      AppButtonVariant.primary => ShimmerBox(
+          width: _isCompact ? 76 : 104,
+          height: _isCompact ? 12 : 14,
+          borderRadius: 6,
+          darkSurface: true,
+        ),
+      AppButtonVariant.accent => ShimmerBox(
+          width: _isCompact ? 76 : 104,
+          height: _isCompact ? 12 : 14,
+          borderRadius: 6,
+          baseColor: AppColors.forest.withValues(alpha: 0.16),
+          highlightColor: AppColors.forest.withValues(alpha: 0.34),
+        ),
+      AppButtonVariant.ghost => ShimmerBox(
+          width: _isCompact ? 76 : 104,
+          height: _isCompact ? 12 : 14,
+          borderRadius: 6,
+        ),
+    };
+
     final content = isLoading
         ? Semantics(
             key: const ValueKey('loading'),
             label: 'Memuat $label',
-            child: SizedBox(
-              height: 18,
-              width: 18,
-              child: CircularProgressIndicator(
-                strokeWidth: 2,
-                valueColor: AlwaysStoppedAnimation<Color>(textColor),
-              ),
-            ),
+            child: shimmerWidget,
           )
         : icon != null
             ? Row(
