@@ -1,10 +1,7 @@
 class ApiEndpoints {
-  static const String productionBaseUrl = 'https://reka-dana.vercel.app';
+  static const String baseUrl = 'https://reka-dana.vercel.app';
 
-  // Server produksi dipakai sebagai default; bisa diganti lewat pengaturan login saat dev lokal.
-  static String get defaultBaseUrl => productionBaseUrl;
-
-  // Endpoint Autentikasi
+  // Autentikasi & Profil
   static const String register = '/api/v1/auth/register';
   static const String login = '/api/v1/auth/login';
   static const String logout = '/api/v1/auth/logout';
