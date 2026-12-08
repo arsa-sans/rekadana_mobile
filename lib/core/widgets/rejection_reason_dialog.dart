@@ -1,9 +1,7 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
-import 'app_button.dart';
 import 'app_text_field.dart';
 
-// Dialog khusus penolakan yang mewajibkan input alasan audit
 class RejectionReasonDialog extends StatefulWidget {
   final String title;
   final String message;
@@ -11,7 +9,7 @@ class RejectionReasonDialog extends StatefulWidget {
   const RejectionReasonDialog({
     super.key,
     required this.title,
-    this.message = 'Sertakan alasan penolakan secara jelas sebagai catatan audit resmi.',
+    this.message = 'Sertakan alasan penolakan secara jelas sebagai catatan audit.',
   });
 
   static Future<String?> show(
@@ -21,10 +19,10 @@ class RejectionReasonDialog extends StatefulWidget {
   }) {
     return showDialog<String>(
       context: context,
-      barrierDismissible: false,
+      barrierDismissible: true,
       builder: (context) => RejectionReasonDialog(
         title: title,
-        message: message ?? 'Sertakan alasan penolakan secara jelas sebagai catatan audit resmi.',
+        message: message ?? 'Sertakan alasan penolakan secara jelas sebagai catatan audit.',
       ),
     );
   }
@@ -43,79 +41,67 @@ class _RejectionReasonDialogState extends State<RejectionReasonDialog> {
     super.dispose();
   }
 
+  void _submit() {
+    if (_formKey.currentState?.validate() ?? false) {
+      Navigator.of(context).pop(_reasonController.text.trim());
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      backgroundColor: AppColors.surface,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20.0),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  widget.title,
-                  style: const TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.forest,
-                  ),
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                widget.message,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.textSecondary,
+                  height: 1.4,
                 ),
-                const SizedBox(height: 8),
-                Text(
-                  widget.message,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                AppTextField(
-                  controller: _reasonController,
-                  label: 'Alasan Penolakan',
-                  hint: 'Contoh: Pos anggaran ini belum dialokasikan untuk kegiatan lapangan.',
-                  maxLines: 3,
-                  validator: (val) {
-                    if (val == null || val.trim().length < 5) {
-                      return 'Alasan wajib diisi minimal 5 karakter.';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 24),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.ghost(
-                        label: 'Batal',
-                        onPressed: () => Navigator.of(context).pop(null),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: AppButton(
-                        label: 'Tolak Resmi',
-                        backgroundColor: AppColors.statusRejectedText,
-                        onPressed: () {
-                          if (_formKey.currentState?.validate() ?? false) {
-                            Navigator.of(context).pop(_reasonController.text.trim());
-                          }
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(height: 16),
+              AppTextField(
+                controller: _reasonController,
+                label: 'Alasan Penolakan',
+                hint: 'Contoh: Pos anggaran ini belum dialokasikan untuk kegiatan lapangan.',
+                maxLines: 3,
+                maxLength: 500,
+                textCapitalization: TextCapitalization.sentences,
+                textInputAction: TextInputAction.done,
+                onFieldSubmitted: (_) => _submit(),
+                validator: (val) {
+                  if (val == null || val.trim().length < 5) {
+                    return 'Alasan wajib diisi minimal 5 karakter.';
+                  }
+                  return null;
+                },
+              ),
+            ],
           ),
         ),
       ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(null),
+          child: const Text('Batal'),
+        ),
+        FilledButton(
+          style: FilledButton.styleFrom(
+            backgroundColor: AppColors.statusRejectedText,
+            foregroundColor: AppColors.onPrimary,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          ),
+          onPressed: _submit,
+          child: const Text('Tolak'),
+        ),
+      ],
     );
   }
 }
