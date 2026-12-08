@@ -3,38 +3,13 @@ import 'package:flutter/services.dart';
 import '../constants/app_theme.dart';
 import '../utils/currency_formatter.dart';
 
-/// Transisi rute halus antar layar detail dan formulir (MOTION 3 terstruktur).
-class SmoothPageRoute<T> extends PageRouteBuilder<T> {
-  final WidgetBuilder builder;
-
-  SmoothPageRoute({required this.builder})
-      : super(
-          transitionDuration: const Duration(milliseconds: 260),
-          reverseTransitionDuration: const Duration(milliseconds: 210),
-          pageBuilder: (context, animation, secondaryAnimation) => builder(context),
-          transitionsBuilder: (context, animation, secondaryAnimation, child) {
-            if (MediaQuery.disableAnimationsOf(context)) {
-              return child;
-            }
-            final curved = CurvedAnimation(
-              parent: animation,
-              curve: Curves.easeOutCubic,
-              reverseCurve: Curves.easeInCubic,
-            );
-            final offset = Tween<Offset>(
-              begin: const Offset(0.04, 0),
-              end: Offset.zero,
-            ).animate(curved);
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(position: offset, child: child),
-            );
-          },
-        );
+/// Native platform page route honoring Material 3 / Android predictive back transitions.
+class SmoothPageRoute<T> extends MaterialPageRoute<T> {
+  SmoothPageRoute({required super.builder});
 }
 
-/// Memberi efek skala tekan halus tanpa mencegat klik tombol/InkWell atau fokus keyboard.
-class PressScaleFeedback extends StatefulWidget {
+/// Preserves call-site compatibility while letting native Material ripple handle press feedback.
+class PressScaleFeedback extends StatelessWidget {
   final Widget child;
   final bool enabled;
   final double pressedScale;
@@ -43,102 +18,51 @@ class PressScaleFeedback extends StatefulWidget {
     super.key,
     required this.child,
     this.enabled = true,
-    this.pressedScale = 0.975,
+    this.pressedScale = 1.0,
   });
 
   @override
-  State<PressScaleFeedback> createState() => _PressScaleFeedbackState();
+  Widget build(BuildContext context) => child;
 }
 
-class _PressScaleFeedbackState extends State<PressScaleFeedback> {
-  bool _isPressed = false;
-
-  void _setPressed(bool value) {
-    if (_isPressed == value) return;
-    setState(() => _isPressed = value);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: widget.enabled ? (_) => _setPressed(true) : null,
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
-      child: AnimatedScale(
-        scale: (widget.enabled && _isPressed && !reduceMotion)
-            ? widget.pressedScale
-            : 1.0,
-        duration: const Duration(milliseconds: 110),
-        curve: Curves.easeOutCubic,
-        child: widget.child,
-      ),
-    );
-  }
-}
-
-/// Wrapper sentuhan dengan skala halus dan haptic feedback ringan saat ditekan.
-class TactilePressable extends StatefulWidget {
+/// Accessible touch wrapper with native Android ink ripple and subtle haptic click.
+class TactilePressable extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
   final double pressedScale;
   final bool enableHaptic;
+  final BorderRadius? borderRadius;
 
   const TactilePressable({
     super.key,
     required this.child,
     this.onTap,
-    this.pressedScale = 0.975,
+    this.pressedScale = 1.0,
     this.enableHaptic = true,
+    this.borderRadius,
   });
 
   @override
-  State<TactilePressable> createState() => _TactilePressableState();
-}
-
-class _TactilePressableState extends State<TactilePressable> {
-  bool _isPressed = false;
-
-  void _setPressed(bool value) {
-    if (_isPressed == value) return;
-    setState(() => _isPressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final disabled = widget.onTap == null;
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-
-    return Listener(
-      onPointerDown: disabled ? null : (_) => _setPressed(true),
-      onPointerUp: (_) => _setPressed(false),
-      onPointerCancel: (_) => _setPressed(false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.translucent,
-        onTap: widget.onTap == null
-            ? null
-            : () {
-                if (widget.enableHaptic) {
-                  HapticFeedback.selectionClick();
-                }
-                widget.onTap?.call();
-              },
-        child: AnimatedScale(
-          scale: (!disabled && _isPressed && !reduceMotion)
-              ? widget.pressedScale
-              : 1.0,
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOutCubic,
-          child: widget.child,
-        ),
+    if (onTap == null) return child;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: borderRadius ?? BorderRadius.circular(12),
+        onTap: () {
+          if (enableHaptic) {
+            HapticFeedback.selectionClick();
+          }
+          onTap?.call();
+        },
+        child: child,
       ),
     );
   }
 }
 
-/// Animasi masuk satu kali secara berurutan (R-19: memandu mata, tanpa loop).
-class StaggeredEntrance extends StatefulWidget {
+/// Clean wrapper without delayed stagger queues that block Android tab switching.
+class StaggeredEntrance extends StatelessWidget {
   final Widget child;
   final int index;
   final Duration duration;
@@ -148,70 +72,15 @@ class StaggeredEntrance extends StatefulWidget {
     super.key,
     required this.child,
     this.index = 0,
-    this.duration = const Duration(milliseconds: 300),
-    this.slideOffset = 12,
+    this.duration = const Duration(milliseconds: 180),
+    this.slideOffset = 0,
   });
 
   @override
-  State<StaggeredEntrance> createState() => _StaggeredEntranceState();
+  Widget build(BuildContext context) => child;
 }
 
-class _StaggeredEntranceState extends State<StaggeredEntrance>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _opacity;
-  late final Animation<Offset> _slide;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(vsync: this, duration: widget.duration);
-    final curved = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
-    _opacity = curved;
-    _slide = Tween<Offset>(
-      begin: Offset(0, widget.slideOffset),
-      end: Offset.zero,
-    ).animate(curved);
-
-    final delayMs = (widget.index * 45).clamp(0, 270);
-    if (delayMs == 0) {
-      _controller.forward();
-    } else {
-      Future<void>.delayed(Duration(milliseconds: delayMs), () {
-        if (mounted) _controller.forward();
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return widget.child;
-    }
-
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, child) {
-        return Opacity(
-          opacity: _opacity.value,
-          child: Transform.translate(
-            offset: _slide.value,
-            child: child,
-          ),
-        );
-      },
-      child: widget.child,
-    );
-  }
-}
-
-/// Teks nominal Rupiah dengan animasi hitung berjalan dan angka tabular rapi.
+/// Formatted Rupiah currency text with tabular figures.
 class AnimatedCurrencyText extends StatelessWidget {
   final double value;
   final TextStyle? style;
@@ -229,7 +98,7 @@ class AnimatedCurrencyText extends StatelessWidget {
     this.suffix = '',
     this.maxLines,
     this.overflow,
-    this.duration = const Duration(milliseconds: 520),
+    this.duration = const Duration(milliseconds: 280),
   });
 
   @override
@@ -245,7 +114,7 @@ class AnimatedCurrencyText extends StatelessWidget {
     }
 
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: value),
+      tween: Tween<double>(begin: value, end: value),
       duration: duration,
       curve: Curves.easeOutCubic,
       builder: (context, animatedValue, _) {
@@ -260,7 +129,7 @@ class AnimatedCurrencyText extends StatelessWidget {
   }
 }
 
-/// Angka bulat berjalan untuk ringkasan jumlah item atau organisasi.
+/// Formatted integer counter text.
 class AnimatedCountText extends StatelessWidget {
   final int count;
   final TextStyle? style;
@@ -274,25 +143,11 @@ class AnimatedCountText extends StatelessWidget {
     this.style,
     this.prefix = '',
     this.suffix = '',
-    this.duration = const Duration(milliseconds: 420),
+    this.duration = const Duration(milliseconds: 240),
   });
 
   @override
   Widget build(BuildContext context) {
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return Text('$prefix$count$suffix', style: style);
-    }
-
-    return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: count.toDouble()),
-      duration: duration,
-      curve: Curves.easeOutCubic,
-      builder: (context, animatedValue, _) {
-        return Text(
-          '$prefix${animatedValue.round()}$suffix',
-          style: style,
-        );
-      },
-    );
+    return Text('$prefix$count$suffix', style: style);
   }
 }
