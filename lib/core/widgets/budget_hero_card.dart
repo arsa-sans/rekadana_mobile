@@ -97,62 +97,72 @@ class _BudgetHeroCardState extends State<BudgetHeroCard> {
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (widget.hasActiveBudget)
-                      InkWell(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _showRingView = !_showRingView);
-                        },
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          constraints: const BoxConstraints(
-                            minHeight: 44,
-                            minWidth: 44,
-                          ),
-                          alignment: Alignment.center,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.1),
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.18),
+                      Semantics(
+                        button: true,
+                        label: _showRingView
+                            ? 'Ubah tampilan ke diagram batang'
+                            : 'Ubah tampilan ke diagram cincin',
+                        child: InkWell(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _showRingView = !_showRingView);
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minHeight: 44,
+                              minWidth: 44,
                             ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              PhosphorIcon(
-                                _showRingView
-                                    ? PhosphorIconsRegular.chartBarHorizontal
-                                    : PhosphorIconsRegular.chartDonut,
-                                size: 13,
-                                color: AppColors.mint,
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                _showRingView ? 'Bar' : 'Ring',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.mint,
+                            child: Center(
+                              widthFactor: 1,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: Colors.white.withValues(alpha: 0.2),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    PhosphorIcon(
+                                      _showRingView
+                                          ? PhosphorIconsRegular.chartBarHorizontal
+                                          : PhosphorIconsRegular.chartDonut,
+                                      size: 13,
+                                      color: AppColors.mint,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      _showRingView ? 'Bar' : 'Ring',
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: AppColors.mint,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                        horizontal: 10,
+                        vertical: 5,
                       ),
                       decoration: BoxDecoration(
                         color: widget.hasActiveBudget
                             ? AppColors.growth
                             : AppColors.statusPartialBg,
-                        borderRadius: BorderRadius.circular(6),
+                        borderRadius: BorderRadius.circular(8),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
