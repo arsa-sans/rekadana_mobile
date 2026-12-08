@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../constants/app_colors.dart';
 
-/// Tekstur garis diagonal tipis khas Hero website RekaDana untuk latar Forest gelap.
 class ForestDiagonalBackground extends StatelessWidget {
   final Widget child;
   final BorderRadius borderRadius;
@@ -11,7 +10,7 @@ class ForestDiagonalBackground extends StatelessWidget {
     super.key,
     required this.child,
     this.borderRadius = const BorderRadius.all(Radius.circular(16)),
-    this.showBorder = true,
+    this.showBorder = false,
   });
 
   @override
@@ -19,27 +18,13 @@ class ForestDiagonalBackground extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         borderRadius: borderRadius,
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            AppColors.forest,
-            AppColors.forestDeep,
-          ],
-        ),
+        color: AppColors.forest,
         border: showBorder
             ? Border.all(
-                color: AppColors.growth.withValues(alpha: 0.35),
-                width: 1.2,
+                color: AppColors.forestDeep,
+                width: 1,
               )
             : null,
-        boxShadow: [
-          BoxShadow(
-            color: AppColors.forest.withValues(alpha: 0.16),
-            blurRadius: 18,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: ClipRRect(
         borderRadius: borderRadius,
