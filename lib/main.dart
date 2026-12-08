@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'core/constants/app_theme.dart';
 import 'core/network/api_client.dart';
-import 'core/widgets/state_views.dart';
+import 'core/storage/secure_storage_service.dart';
+import 'core/widgets/shimmer_skeleton.dart';
 import 'features/auth/auth_service.dart';
 import 'features/auth/login_screen.dart';
 import 'features/auth/models/user_model.dart';
@@ -9,6 +10,7 @@ import 'features/dashboard/main_shell_screen.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
+  AppTheme.configureSystemUI();
   runApp(const RekaDanaMobileApp());
 }
 
@@ -19,12 +21,11 @@ class RekaDanaMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Tangani sesi kedaluwarsa secara reaktif di seluruh aplikasi
     ApiClient.onSessionExpired = () {
       navigatorKey.currentState?.pushAndRemoveUntil(
         MaterialPageRoute(
           builder: (_) => const LoginScreen(
-            sessionExpiredMessage: 'Sesi Anda telah kedaluwarsa. Silakan masuk kembali.',
+            sessionExpiredMessage: 'Sesi Anda telah berakhir. Silakan masuk kembali.',
           ),
         ),
         (route) => false,
@@ -33,7 +34,7 @@ class RekaDanaMobileApp extends StatelessWidget {
 
     return MaterialApp(
       navigatorKey: navigatorKey,
-      title: 'RekaDana Mobile',
+      title: 'RekaDana',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.lightTheme,
       home: const AuthGateScreen(),
@@ -55,8 +56,12 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
   @override
   void initState() {
     super.initState();
-    // Validasi sesi aktif ke server jika ada token tersimpan
-    _initAuthFuture = _authService.verifySession();
+    _initAuthFuture = _bootstrap();
+  }
+
+  Future<UserModel?> _bootstrap() async {
+    await SecureStorageService().purgeLegacyServerOverride();
+    return _authService.verifySession();
   }
 
   @override
@@ -65,9 +70,7 @@ class _AuthGateScreenState extends State<AuthGateScreen> {
       future: _initAuthFuture,
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Scaffold(
-            body: LoadingView(message: 'Memeriksa sesi login...'),
-          );
+          return const AuthGateSkeleton();
         }
 
         final user = snapshot.data;
