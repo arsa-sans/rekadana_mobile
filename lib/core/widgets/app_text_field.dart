@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../constants/app_colors.dart';
 
 class AppTextField extends StatelessWidget {
@@ -9,8 +10,14 @@ class AppTextField extends StatelessWidget {
   final String? errorText;
   final bool obscureText;
   final TextInputType keyboardType;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
+  final TextCapitalization textCapitalization;
+  final int? maxLength;
   final int maxLines;
+  final List<TextInputFormatter>? inputFormatters;
   final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onFieldSubmitted;
   final FormFieldValidator<String>? validator;
   final Widget? prefixIcon;
   final Widget? suffixIcon;
@@ -25,8 +32,14 @@ class AppTextField extends StatelessWidget {
     this.errorText,
     this.obscureText = false,
     this.keyboardType = TextInputType.text,
+    this.textInputAction,
+    this.autofillHints,
+    this.textCapitalization = TextCapitalization.none,
+    this.maxLength,
     this.maxLines = 1,
+    this.inputFormatters,
     this.onChanged,
+    this.onFieldSubmitted,
     this.validator,
     this.prefixIcon,
     this.suffixIcon,
@@ -52,9 +65,18 @@ class AppTextField extends StatelessWidget {
           controller: controller,
           obscureText: obscureText,
           keyboardType: keyboardType,
+          textInputAction: textInputAction,
+          autofillHints: autofillHints,
+          textCapitalization: textCapitalization,
+          maxLength: maxLength,
           maxLines: maxLines,
+          inputFormatters: inputFormatters,
           readOnly: readOnly,
+          enableIMEPersonalizedLearning: !obscureText,
+          enableSuggestions: !obscureText,
+          autocorrect: !obscureText && keyboardType != TextInputType.emailAddress,
           onChanged: onChanged,
+          onFieldSubmitted: onFieldSubmitted,
           validator: validator,
           style: const TextStyle(
             fontSize: 15,
@@ -68,6 +90,7 @@ class AppTextField extends StatelessWidget {
             errorText: errorText,
             prefixIcon: prefixIcon,
             suffixIcon: suffixIcon,
+            counterText: maxLength != null ? '' : null,
           ),
         ),
       ],
