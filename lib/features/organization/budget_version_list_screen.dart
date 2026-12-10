@@ -5,6 +5,7 @@ import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
 import '../../core/widgets/reka_motion.dart';
@@ -78,7 +79,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(e);
         _isLoading = false;
       });
     }
@@ -121,7 +122,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(ErrorSanitizer.friendlyMessage(e)),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
@@ -163,7 +164,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(ErrorSanitizer.friendlyMessage(e)),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
@@ -213,8 +214,9 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
   Widget _buildBody() {
     if (_isLoading) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        children: const [ListCardSkeleton(itemCount: 3)],
+        children: const [BudgetVersionListSkeleton(itemCount: 3)],
       );
     }
 
@@ -235,6 +237,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
     }
 
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16.0),
       itemCount: _versions.length,
       itemBuilder: (ctx, index) {
@@ -265,7 +268,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
           onTap: () async {
-            final changed = await Navigator.of(context).push<bool>(
+            await Navigator.of(context).push<bool>(
               SmoothPageRoute(
                 builder: (_) => BudgetVersionDetailScreen(
                   organization: widget.organization,
@@ -274,7 +277,7 @@ class _BudgetVersionListScreenState extends State<BudgetVersionListScreen> {
                 ),
               ),
             );
-            if (changed == true) {
+            if (mounted) {
               _fetchVersions();
             }
           },
