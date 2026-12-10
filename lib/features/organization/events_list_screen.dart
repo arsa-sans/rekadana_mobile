@@ -1,8 +1,12 @@
+import 'dart:async';
+import 'dart:collection';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/currency_input_field.dart';
@@ -23,12 +27,14 @@ class EventsListScreen extends StatefulWidget {
   final OrganizationModel organization;
   final List<EventModel>? initialEvents;
   final Map<String, BudgetVsActualReportModel>? initialReports;
+  final OrgService? orgService;
 
   const EventsListScreen({
     super.key,
     required this.organization,
     this.initialEvents,
     this.initialReports,
+    this.orgService,
   });
 
   @override
@@ -36,18 +42,29 @@ class EventsListScreen extends StatefulWidget {
 }
 
 class _EventsListScreenState extends State<EventsListScreen> {
-  final OrgService _orgService = OrgService();
+  late final OrgService _orgService;
+
+  static const int _pageSize = 5;
+  static const int _maxConcurrentReportRequests = 2;
 
   List<EventModel>? _events;
+  int _visibleCount = 0;
   final Map<String, BudgetVsActualReportModel> _reportsMap = {};
+  final Set<String> _requestedReportIds = {};
+  final Queue<String> _reportQueue = Queue<String>();
+  int _activeReportRequests = 0;
+  int _fetchEpoch = 0;
   bool _isLoading = true;
+  bool _isLoadingMoreEvents = false;
   String? _errorMessage;
 
   @override
   void initState() {
     super.initState();
+    _orgService = widget.orgService ?? OrgService();
     if (widget.initialEvents != null) {
       _events = widget.initialEvents;
+      _visibleCount = widget.initialEvents!.length;
       if (widget.initialReports != null) {
         _reportsMap.addAll(widget.initialReports!);
       }
@@ -62,6 +79,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
     super.didUpdateWidget(oldWidget);
     if (widget.initialEvents != null && widget.initialEvents != oldWidget.initialEvents) {
       _events = widget.initialEvents;
+      _visibleCount = widget.initialEvents!.length;
       _reportsMap
         ..clear()
         ..addAll(widget.initialReports ?? {});
@@ -69,77 +87,97 @@ class _EventsListScreenState extends State<EventsListScreen> {
     }
   }
 
-  // Sentinel untuk membedakan "sedang loading" (null) vs "selesai dimuat tapi tidak ada" (error/no budget)
+  // Sentinel untuk membedakan "sedang loading" vs "selesai dimuat tapi tidak ada" (error/no budget)
   final Map<String, bool> _reportLoadingMap = {};
   bool _hasReportLoadError = false;
 
   Future<void> _fetchEvents() async {
+    final epoch = ++_fetchEpoch;
+    _reportQueue.clear();
+    _requestedReportIds.clear();
+    _reportsMap.clear();
+    _reportLoadingMap.clear();
+
     setState(() {
       _isLoading = true;
       _errorMessage = null;
       _hasReportLoadError = false;
+      _isLoadingMoreEvents = false;
     });
 
     try {
       final list = await _orgService.getEvents(widget.organization.id);
-      if (!mounted) return;
+      if (!mounted || epoch != _fetchEpoch) return;
       setState(() {
         _events = list;
+        _visibleCount = math.min(_pageSize, list.length);
         _isLoading = false;
-        // Tandai semua event sebagai sedang loading report
-        for (final ev in list) {
-          _reportLoadingMap[ev.id] = true;
-        }
       });
-
-      // Muat ringkasan finansial: maksimal 3 event secara bersamaan (D.3)
-      await _loadAllReportsBounded(list);
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || epoch != _fetchEpoch) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(e);
         _isLoading = false;
       });
     }
   }
 
-  // Sequential + bounded concurrent loading: maks 3 request paralel sekaligus
-  Future<void> _loadAllReportsBounded(List<EventModel> events) async {
-    const int concurrency = 3;
-    bool anyFailure = false;
-    for (int i = 0; i < events.length; i += concurrency) {
-      final batch = events.skip(i).take(concurrency).toList();
-      final results = await Future.wait(batch.map((ev) => _loadEventReport(ev.id)));
-      if (results.any((success) => !success)) {
-        anyFailure = true;
-      }
-    }
-    if (mounted && anyFailure && _reportsMap.isEmpty && events.isNotEmpty) {
-      setState(() {
-        _hasReportLoadError = true;
+  void _ensureVisibleReportRequested(String eventId) {
+    if (widget.initialEvents != null) return;
+    if (_requestedReportIds.contains(eventId)) return;
+    _requestedReportIds.add(eventId);
+    _reportLoadingMap[eventId] = true;
+    _reportQueue.addLast(eventId);
+    final epoch = _fetchEpoch;
+    scheduleMicrotask(() => _drainReportQueue(epoch));
+  }
+
+  void _drainReportQueue(int epoch) {
+    if (!mounted || epoch != _fetchEpoch) return;
+    while (_activeReportRequests < _maxConcurrentReportRequests &&
+        _reportQueue.isNotEmpty) {
+      final eventId = _reportQueue.removeFirst();
+      _activeReportRequests++;
+      _loadEventReport(eventId, epoch).whenComplete(() {
+        _activeReportRequests--;
+        _drainReportQueue(epoch);
       });
     }
   }
 
-  Future<bool> _loadEventReport(String eventId) async {
+  Future<void> _loadEventReport(String eventId, int epoch) async {
     try {
       final report = await _orgService.getBudgetReport(eventId);
-      if (mounted) {
+      if (mounted && epoch == _fetchEpoch) {
         setState(() {
           _reportsMap[eventId] = report;
           _reportLoadingMap[eventId] = false;
         });
       }
-      return true;
     } catch (_) {
       // Selesai loading, tetapi tidak ada anggaran atau koneksi gagal.
-      if (mounted) {
+      if (mounted && epoch == _fetchEpoch) {
         setState(() {
           _reportLoadingMap[eventId] = false;
+          if (_reportsMap.isEmpty) {
+            _hasReportLoadError = true;
+          }
         });
       }
-      return false;
     }
+  }
+
+  void _loadMoreVisibleEvents() {
+    final total = _events?.length ?? 0;
+    if (_isLoadingMoreEvents || _visibleCount >= total) return;
+    setState(() => _isLoadingMoreEvents = true);
+    scheduleMicrotask(() {
+      if (!mounted) return;
+      setState(() {
+        _visibleCount = math.min(_visibleCount + _pageSize, total);
+        _isLoadingMoreEvents = false;
+      });
+    });
   }
 
   Future<void> _showCreateEventDialog() async {
@@ -151,132 +189,137 @@ class _EventsListScreenState extends State<EventsListScreen> {
     bool isSubmitting = false;
     String? dialogError;
 
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            backgroundColor: AppColors.surface,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Form(
-                  key: formKey,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Buat Kegiatan Baru',
-                        style: TextStyle(
-                          fontSize: 17,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.forest,
+        builder: (context, setSheetState) {
+          final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Buat Kegiatan Baru',
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    if (dialogError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(10),
+                        margin: const EdgeInsets.only(bottom: 12),
+                        decoration: BoxDecoration(
+                          color: AppColors.statusRejectedBg,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.statusRejectedBorder),
+                        ),
+                        child: Text(
+                          dialogError!,
+                          style: const TextStyle(fontSize: 12, color: AppColors.statusRejectedText),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      if (dialogError != null) ...[
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: AppColors.statusRejectedBg,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AppColors.statusRejectedBorder),
+                    ],
+                    AppTextField(
+                      controller: nameCtrl,
+                      label: 'Nama Kegiatan',
+                      hint: 'Contoh: LDKS 2026',
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      maxLength: 100,
+                      validator: (v) {
+                        if (v == null || v.trim().length < 3) {
+                          return 'Nama kegiatan minimal 3 karakter.';
+                        }
+                        return null;
+                      },
+                    ),
+                    const SizedBox(height: 12),
+                    AppTextField(
+                      controller: descCtrl,
+                      label: 'Deskripsi Kegiatan (opsional)',
+                      hint: 'Ringkasan tujuan kegiatan',
+                      textCapitalization: TextCapitalization.sentences,
+                      maxLines: 2,
+                      maxLength: 400,
+                    ),
+                    const SizedBox(height: 12),
+                    CurrencyInputField(
+                      controller: fundsCtrl,
+                      label: 'Pagu Dana Tersedia (Rp)',
+                      helperText: 'Alokasi pagu dana kas organisasi',
+                    ),
+                    const SizedBox(height: 12),
+                    AppTextField(
+                      controller: participantsCtrl,
+                      label: 'Target Peserta',
+                      hint: '0',
+                      keyboardType: TextInputType.number,
+                      textInputAction: TextInputAction.done,
+                      maxLength: 6,
+                    ),
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: AppButton.ghost(
+                            label: 'Batal',
+                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
                           ),
-                          child: Text(
-                            dialogError!,
-                            style: const TextStyle(fontSize: 12, color: AppColors.statusRejectedText),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: AppButton(
+                            label: 'Simpan Kegiatan',
+                            isLoading: isSubmitting,
+                            onPressed: () async {
+                              if (!formKey.currentState!.validate()) return;
+                              final messenger = ScaffoldMessenger.of(context);
+                              setSheetState(() {
+                                isSubmitting = true;
+                                dialogError = null;
+                              });
+                              try {
+                                final cleanFunds = CurrencyFormatter.cleanToNumeric(fundsCtrl.text);
+                                final participants = int.tryParse(participantsCtrl.text.trim()) ?? 0;
+                                await _orgService.createEvent(
+                                  widget.organization.id,
+                                  name: nameCtrl.text.trim(),
+                                  description: descCtrl.text.trim(),
+                                  participantCount: participants,
+                                  availableFunds: cleanFunds.isEmpty ? '0' : cleanFunds,
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (!mounted) return;
+                                messenger.showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Kegiatan berhasil dibuat.'),
+                                    backgroundColor: AppColors.statusApprovedText,
+                                  ),
+                                );
+                                _fetchEvents();
+                              } catch (err) {
+                                setSheetState(() {
+                                  isSubmitting = false;
+                                  dialogError = ErrorSanitizer.friendlyMessage(err);
+                                });
+                              }
+                            },
                           ),
                         ),
                       ],
-                      AppTextField(
-                        controller: nameCtrl,
-                        label: 'Nama Kegiatan',
-                        hint: 'Contoh: LDKS 2026',
-                        validator: (v) {
-                          if (v == null || v.trim().length < 3) {
-                            return 'Nama kegiatan minimal 3 karakter.';
-                          }
-                          return null;
-                        },
-                      ),
-                      const SizedBox(height: 12),
-                      AppTextField(
-                        controller: descCtrl,
-                        label: 'Deskripsi Kegiatan (opsional)',
-                        hint: 'Ringkasan tujuan kegiatan',
-                        maxLines: 2,
-                      ),
-                      const SizedBox(height: 12),
-                      CurrencyInputField(
-                        controller: fundsCtrl,
-                        label: 'Pagu Dana Tersedia (Rp)',
-                        helperText: 'Alokasi pagu dana kas organisasi',
-                      ),
-                      const SizedBox(height: 12),
-                      AppTextField(
-                        controller: participantsCtrl,
-                        label: 'Target Peserta',
-                        hint: '0',
-                        keyboardType: TextInputType.number,
-                      ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: AppButton.ghost(
-                              label: 'Batal',
-                              onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: AppButton(
-                              label: 'Simpan Kegiatan',
-                              isLoading: isSubmitting,
-                              onPressed: () async {
-                                if (!formKey.currentState!.validate()) return;
-                                final messenger = ScaffoldMessenger.of(context);
-                                setDialogState(() {
-                                  isSubmitting = true;
-                                  dialogError = null;
-                                });
-                                try {
-                                  final cleanFunds = CurrencyFormatter.cleanToNumeric(fundsCtrl.text);
-                                  final participants = int.tryParse(participantsCtrl.text.trim()) ?? 0;
-                                  await _orgService.createEvent(
-                                    widget.organization.id,
-                                    name: nameCtrl.text.trim(),
-                                    description: descCtrl.text.trim(),
-                                    participantCount: participants,
-                                    availableFunds: cleanFunds.isEmpty ? '0' : cleanFunds,
-                                  );
-                                  if (ctx.mounted) Navigator.pop(ctx);
-                                  if (!mounted) return;
-                                  messenger.showSnackBar(
-                                    const SnackBar(
-                                      content: Text('Kegiatan berhasil dibuat.'),
-                                      backgroundColor: AppColors.statusApprovedText,
-                                    ),
-                                  );
-                                  _fetchEvents();
-                                } catch (err) {
-                                  setDialogState(() {
-                                    isSubmitting = false;
-                                    dialogError = err.toString();
-                                  });
-                                }
-                              },
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),
@@ -356,8 +399,9 @@ class _EventsListScreenState extends State<EventsListScreen> {
   Widget _buildBody() {
     if (_isLoading) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        children: const [ListCardSkeleton(itemCount: 3)],
+        children: const [EventsListSkeleton(itemCount: 2)],
       );
     }
 
@@ -377,46 +421,84 @@ class _EventsListScreenState extends State<EventsListScreen> {
     }
 
     final showPartialErrorBanner = _hasReportLoadError && _reportsMap.isEmpty;
+    final totalEvents = _events!.length;
+    final displayedEvents = _visibleCount.clamp(0, totalEvents);
+    final hasMoreEvents = displayedEvents < totalEvents;
 
-    return ListView.builder(
-      padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 84.0),
-      itemCount: _events!.length + (showPartialErrorBanner ? 1 : 0),
-      itemBuilder: (ctx, index) {
-        if (showPartialErrorBanner && index == 0) {
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            decoration: BoxDecoration(
-              color: AppColors.statusPartialBg,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.statusPartialBorder),
-            ),
-            child: const Row(
-              children: [
-                PhosphorIcon(
-                  PhosphorIconsBold.arrowsClockwise,
-                  size: 16,
-                  color: AppColors.statusPartialText,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Sebagian ringkasan keuangan tidak dapat dimuat. Tarik ke bawah untuk memuat ulang.',
-                    style: TextStyle(fontSize: 12, color: AppColors.statusPartialText),
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (hasMoreEvents &&
+            !_isLoadingMoreEvents &&
+            notification.metrics.pixels >=
+                notification.metrics.maxScrollExtent - 180) {
+          _loadMoreVisibleEvents();
+        }
+        return false;
+      },
+      child: ListView.builder(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(left: 16.0, right: 16.0, top: 16.0, bottom: 84.0),
+        itemCount: displayedEvents +
+            (showPartialErrorBanner ? 1 : 0) +
+            (hasMoreEvents ? 1 : 0),
+        itemBuilder: (ctx, index) {
+          if (showPartialErrorBanner && index == 0) {
+            return Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: BoxDecoration(
+                color: AppColors.statusPartialBg,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: AppColors.statusPartialBorder),
+              ),
+              child: const Row(
+                children: [
+                  PhosphorIcon(
+                    PhosphorIconsBold.arrowsClockwise,
+                    size: 16,
+                    color: AppColors.statusPartialText,
                   ),
+                  SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Sebagian ringkasan keuangan tidak dapat dimuat. Tarik ke bawah untuk memuat ulang.',
+                      style: TextStyle(fontSize: 12, color: AppColors.statusPartialText),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          }
+          final eventIndex = showPartialErrorBanner ? index - 1 : index;
+          if (hasMoreEvents && eventIndex == displayedEvents) {
+            if (_isLoadingMoreEvents) {
+              return const EventsListSkeleton(itemCount: 1);
+            }
+            return Column(
+              children: [
+                Text(
+                  'Menampilkan $displayedEvents dari $totalEvents kegiatan',
+                  style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                ),
+                const SizedBox(height: 8),
+                AppButton.ghost(
+                  label: 'Muat Kegiatan Lainnya',
+                  icon: PhosphorIconsRegular.arrowDown,
+                  size: AppButtonSize.compact,
+                  onPressed: _loadMoreVisibleEvents,
                 ),
               ],
-            ),
+            );
+          }
+          final event = _events![eventIndex];
+          _ensureVisibleReportRequested(event.id);
+          final report = _reportsMap[event.id];
+          return StaggeredEntrance(
+            index: eventIndex,
+            child: _buildEventCard(event, report),
           );
-        }
-        final eventIndex = showPartialErrorBanner ? index - 1 : index;
-        final event = _events![eventIndex];
-        final report = _reportsMap[event.id];
-        return StaggeredEntrance(
-          index: eventIndex,
-          child: _buildEventCard(event, report),
-        );
-      },
+        },
+      ),
     );
   }
 
@@ -579,7 +661,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
               label: 'Ajukan Pengeluaran Lapangan',
               icon: PhosphorIconsDuotone.plusCircle,
               onPressed: () async {
-                final res = await Navigator.of(context).push(
+                await Navigator.of(context).push(
                   SmoothPageRoute(
                     builder: (_) => ExpenseCreateScreen(
                       organization: widget.organization,
@@ -587,7 +669,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
                     ),
                   ),
                 );
-                if (res == true) {
+                if (mounted && widget.initialEvents == null) {
                   _fetchEvents();
                 }
               },
@@ -603,8 +685,8 @@ class _EventsListScreenState extends State<EventsListScreen> {
                   icon: PhosphorIconsDuotone.receipt,
                   size: AppButtonSize.compact,
                   fullWidth: !canReview || stackSecondary,
-                  onPressed: () {
-                    Navigator.of(context).push(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
                       SmoothPageRoute(
                         builder: (_) => ExpenseListScreen(
                           organization: widget.organization,
@@ -612,6 +694,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
                         ),
                       ),
                     );
+                    if (mounted && widget.initialEvents == null) _fetchEvents();
                   },
                 );
 
@@ -625,7 +708,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
                   size: AppButtonSize.compact,
                   fullWidth: stackSecondary,
                   onPressed: () async {
-                    final changed = await Navigator.of(context).push<bool>(
+                    await Navigator.of(context).push<bool>(
                       SmoothPageRoute(
                         builder: (_) => BendaharaReviewScreen(
                           organization: widget.organization,
@@ -633,7 +716,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
                         ),
                       ),
                     );
-                    if (changed == true) _fetchEvents();
+                    if (mounted && widget.initialEvents == null) _fetchEvents();
                   },
                 );
 
@@ -665,8 +748,8 @@ class _EventsListScreenState extends State<EventsListScreen> {
                 final scenarioBtn = _buildTertiaryAction(
                   label: 'Scenario Lab',
                   icon: PhosphorIconsDuotone.slidersHorizontal,
-                  onPressed: () {
-                    Navigator.of(context).push(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
                       SmoothPageRoute(
                         builder: (_) => ScenarioListScreen(
                           organization: widget.organization,
@@ -674,13 +757,14 @@ class _EventsListScreenState extends State<EventsListScreen> {
                         ),
                       ),
                     );
+                    if (mounted && widget.initialEvents == null) _fetchEvents();
                   },
                 );
                 final versionBtn = _buildTertiaryAction(
                   label: 'Versi Anggaran',
                   icon: PhosphorIconsDuotone.sealCheck,
-                  onPressed: () {
-                    Navigator.of(context).push(
+                  onPressed: () async {
+                    await Navigator.of(context).push(
                       SmoothPageRoute(
                         builder: (_) => BudgetVersionListScreen(
                           organization: widget.organization,
@@ -688,6 +772,7 @@ class _EventsListScreenState extends State<EventsListScreen> {
                         ),
                       ),
                     );
+                    if (mounted && widget.initialEvents == null) _fetchEvents();
                   },
                 );
 
