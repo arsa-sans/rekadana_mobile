@@ -496,6 +496,7 @@ void main() {
       expect(find.text('Selamat Datang, Dina'), findsOneWidget);
       expect(find.text('Gabung dengan Kode Undangan'), findsOneWidget);
       expect(find.text('Buat Organisasi Baru'), findsOneWidget);
+      expect(find.text('Server API'), findsNothing);
       expect(find.byType(NavigationBar), findsNothing);
     });
 
@@ -625,10 +626,13 @@ void main() {
       );
       expect(find.text('Versi Anggaran Resmi (RAB)'), findsOneWidget);
 
-      // Switch to Tim tab -> verifies graceful 404 notice
+      // Switch to Tim tab -> verifies graceful unavailable notice without leaking HTTP 404 / Base URL
       await tester.tap(find.text('Tim'));
       await tester.pumpAndSettle();
-      expect(find.text('Fitur Tim Belum Aktif di Server Ini'), findsOneWidget);
+      expect(find.text('Manajemen Tim Belum Tersedia'), findsOneWidget);
+      expect(find.text('Alamat Server API'), findsNothing);
+      expect(find.textContaining('HTTP 404'), findsNothing);
+      expect(find.textContaining('Base URL'), findsNothing);
     });
 
     testWidgets('Tim tab displays member roster and invite codes for Ketua without overflow', (tester) async {
