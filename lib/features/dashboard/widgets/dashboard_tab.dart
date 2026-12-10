@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/constants/app_theme.dart';
@@ -7,7 +8,6 @@ import '../../../core/utils/date_formatter.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/budget_allocation_chart.dart';
 import '../../../core/widgets/budget_hero_card.dart';
-import '../../../core/widgets/reka_motion.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../../core/widgets/status_badge.dart';
@@ -28,6 +28,9 @@ class DashboardTab extends StatelessWidget {
   final List<ExpenseRequestModel> expenses;
   final String? currentUserId;
   final bool isLoadingEventData;
+  final bool isLoadingExpenses;
+  final bool expensesHasMore;
+  final int totalExpensesCount;
   final String? eventDataError;
   final Future<void> Function() onRefresh;
   final VoidCallback onPickOrganization;
@@ -52,6 +55,9 @@ class DashboardTab extends StatelessWidget {
     required this.expenses,
     required this.currentUserId,
     required this.isLoadingEventData,
+    this.isLoadingExpenses = false,
+    this.expensesHasMore = false,
+    this.totalExpensesCount = 0,
     required this.eventDataError,
     required this.onRefresh,
     required this.onPickOrganization,
@@ -72,22 +78,35 @@ class DashboardTab extends StatelessWidget {
       return RefreshIndicator(
         onRefresh: onRefresh,
         color: AppColors.forest,
-        child: ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
-            _buildOrgContextBar(context),
-            const SizedBox(height: 16),
-            EmptyStateView(
-              icon: PhosphorIconsDuotone.calendarCheck,
-              title: 'Belum Ada Kegiatan Aktif',
-              description: organization.isKetua
-                  ? 'Buat kegiatan pertama organisasi agar Anda dapat menyusun anggaran dan membuka pengajuan pengeluaran.'
-                  : 'Ketua Kegiatan belum membuat agenda kegiatan untuk organisasi ini.',
-              actionLabel: organization.isKetua ? 'Buat Kegiatan Pertama' : null,
-              onAction: organization.isKetua ? onCreateEvent : null,
-            ),
-          ],
-        ),
+        child: isLoadingEventData
+            ? const SingleChildScrollView(
+                physics: AlwaysScrollableScrollPhysics(),
+                padding: EdgeInsets.fromLTRB(16, 10, 16, 28),
+                child: DashboardSkeleton(),
+              )
+            : eventDataError != null
+                ? ErrorStateView(
+                    message: eventDataError!,
+                    onRetry: onRefresh,
+                  )
+                : ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(16),
+                    children: [
+                      _buildCompactContextHeader(context),
+                      const SizedBox(height: 16),
+                      EmptyStateView(
+                        icon: PhosphorIconsDuotone.calendarCheck,
+                        title: 'Belum Ada Kegiatan Aktif',
+                        description: organization.isKetua
+                            ? 'Buat kegiatan pertama organisasi agar dapat menyusun anggaran dan mengajukan pengeluaran.'
+                            : 'Ketua Kegiatan belum membuat agenda kegiatan untuk organisasi ini.',
+                        actionLabel:
+                            organization.isKetua ? 'Buat Kegiatan Pertama' : null,
+                        onAction: organization.isKetua ? onCreateEvent : null,
+                      ),
+                    ],
+                  ),
       );
     }
 
@@ -103,15 +122,13 @@ class DashboardTab extends StatelessWidget {
       onRefresh: onRefresh,
       color: AppColors.forest,
       child: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
         children: [
-          StaggeredEntrance(
-            index: 0,
-            child: _buildOrgContextBar(context),
-          ),
-          const SizedBox(height: 14),
+          _buildCompactContextHeader(context, event: event),
+          const SizedBox(height: 12),
 
-          if (isLoadingEventData && report == null)
+          if (isLoadingEventData)
             const DashboardSkeleton()
           else if (eventDataError != null && report == null)
             ErrorStateView(
@@ -119,204 +136,134 @@ class DashboardTab extends StatelessWidget {
               onRetry: onRefresh,
             )
           else ...[
-            ..._buildRoleTaskBanners(event),
-            StaggeredEntrance(
-              index: 1,
-              child: BudgetHeroCard(
-                hasActiveBudget: hasActive,
-                activeBudgetVersionNumber: report?.activeBudgetVersionNumber,
-                availableFunds: availableFunds,
-                approvedBudget: approvedBudget,
-                actualNet: actualNet,
-                openCommitments: openCommitments,
-                remainingControl: remaining,
-                scenariosCount: scenarios.length,
+            if (eventDataError != null)
+              InlineErrorBanner(
+                message: eventDataError!,
+                onRetry: onRefresh,
               ),
+            ..._buildRoleTaskBanners(),
+            BudgetHeroCard(
+              hasActiveBudget: hasActive,
+              activeBudgetVersionNumber: report?.activeBudgetVersionNumber,
+              availableFunds: availableFunds,
+              approvedBudget: approvedBudget,
+              actualNet: actualNet,
+              openCommitments: openCommitments,
+              remainingControl: remaining,
+              scenariosCount: scenarios.length,
             ),
+            const SizedBox(height: 12),
+            _buildQuickActionsRow(hasActive),
+            const SizedBox(height: 12),
+            if (isLoadingExpenses)
+              const _StatusSummaryShimmer()
+            else
+              _buildStatusSummaryStrip(),
             const SizedBox(height: 14),
-            StaggeredEntrance(
-              index: 2,
-              child: _buildQuickActionDock(event),
-            ),
-            const SizedBox(height: 16),
-            StaggeredEntrance(
-              index: 3,
-              child: _buildStatusPulseStrip(),
-            ),
-            const SizedBox(height: 16),
-            StaggeredEntrance(
-              index: 4,
-              child: _buildPlannedItemsSection(event),
-            ),
-            if (expenses.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              StaggeredEntrance(
-                index: 5,
-                child: _buildRecentExpensesSection(),
+            _buildPlannedItemsSection(),
+            if (isLoadingExpenses) ...[
+              const SizedBox(height: 14),
+              const ListCardSkeleton(
+                itemCount: 1,
+                semanticLabel: 'Memuat pengajuan terbaru...',
               ),
+            ] else if (expenses.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              _buildRecentExpensesSection(),
             ],
-            const SizedBox(height: 16),
-            StaggeredEntrance(
-              index: 6,
-              child: _buildPrimaryAction(event),
-            ),
           ],
         ],
       ),
     );
   }
 
-  Widget _buildOrgContextBar(BuildContext context) {
-    final event = activeEvent;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          PressScaleFeedback(
-            child: InkWell(
-              onTap: onPickOrganization,
-              borderRadius: BorderRadius.circular(8),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 32,
-                      height: 32,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: AppColors.forest,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        organization.name.isNotEmpty
-                            ? organization.name.trim()[0].toUpperCase()
-                            : 'R',
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.onPrimary,
-                        ),
+  Widget _buildCompactContextHeader(
+    BuildContext context, {
+    EventModel? event,
+  }) {
+    final hasAppBar = Scaffold.maybeOf(context)?.hasAppBar ?? false;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
+      children: [
+        Expanded(
+          child: InkWell(
+            onTap: event != null ? onPickEvent : onPickOrganization,
+            borderRadius: BorderRadius.circular(10),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (!hasAppBar)
+                    Text(
+                      organization.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.textSecondary,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            organization.name,
+                  if (event != null)
+                    Row(
+                      children: [
+                        const PhosphorIcon(
+                          PhosphorIconsDuotone.calendarCheck,
+                          size: 16,
+                          color: AppColors.forest,
+                          duotoneSecondaryColor: AppColors.growth,
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            event.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
-                              fontSize: 14,
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
+                              color: AppColors.textPrimary,
                             ),
                           ),
-                          Text(
-                            organization.roleDisplayTitle,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                        ],
-                      ),
+                        ),
+                      ],
                     ),
-                    const PhosphorIcon(
-                      PhosphorIconsRegular.caretUpDown,
-                      size: 18,
-                      color: AppColors.textSecondary,
-                    ),
-                  ],
-                ),
+                ],
               ),
             ),
           ),
-          if (event != null) ...[
-            const Divider(height: 16),
-            PressScaleFeedback(
-              child: InkWell(
-                onTap: onPickEvent,
-                borderRadius: BorderRadius.circular(8),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 4),
-                  child: Row(
-                    children: [
-                      const PhosphorIcon(
-                        PhosphorIconsDuotone.calendarCheck,
-                        size: 18,
-                        color: AppColors.forest,
-                        duotoneSecondaryColor: AppColors.growth,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          event.name,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.forest,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: AppColors.mint,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: AppColors.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              events.length > 1
-                                  ? 'Ganti (${events.length})'
-                                  : '${event.participantCount} peserta',
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.forest,
-                              ),
-                            ),
-                            if (events.length > 1) ...[
-                              const SizedBox(width: 3),
-                              const PhosphorIcon(
-                                PhosphorIconsBold.caretDown,
-                                size: 12,
-                                color: AppColors.forest,
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+        ),
+        if (event != null) ...[
+          const SizedBox(width: 8),
+          ActionChip(
+            onPressed: onPickEvent,
+            backgroundColor: AppColors.surface,
+            side: const BorderSide(color: AppColors.border),
+            avatar: const PhosphorIcon(
+              PhosphorIconsRegular.caretDown,
+              size: 14,
+              color: AppColors.forest,
+            ),
+            label: Text(
+              events.length > 1
+                  ? '${events.length} Kegiatan'
+                  : '${event.participantCount} peserta',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.forest,
               ),
             ),
-          ],
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            visualDensity: VisualDensity.compact,
+          ),
         ],
-      ),
+      ],
     );
   }
 
-  List<Widget> _buildRoleTaskBanners(EventModel event) {
+  List<Widget> _buildRoleTaskBanners() {
     final banners = <Widget>[];
     final hasActiveBudget = report?.hasActiveBudget ?? false;
 
@@ -363,7 +310,7 @@ class DashboardTab extends StatelessWidget {
           _buildActionBanner(
             icon: PhosphorIconsDuotone.moneyWavy,
             title: '${payableExpenses.length} Pengeluaran Disetujui Siap Dicairkan',
-            subtitle: 'Ketuk untuk mencatat pembayaran atau transfer kas.',
+            subtitle: 'Ketuk untuk mencatat pembayaran kas.',
             bgColor: AppColors.mint,
             borderColor: AppColors.border,
             textColor: AppColors.forest,
@@ -379,7 +326,7 @@ class DashboardTab extends StatelessWidget {
               icon: PhosphorIconsDuotone.clock,
               title: 'Rancangan Anggaran Sedang Menunggu Bendahara',
               subtitle:
-                  'Versi #${pendingBudgets.first.versionNumber} sudah diajukan dan menunggu persetujuan Bendahara.',
+                  'Versi #${pendingBudgets.first.versionNumber} menunggu persetujuan Bendahara.',
               bgColor: AppColors.statusSubmittedBg,
               borderColor: AppColors.statusSubmittedBorder,
               textColor: AppColors.statusSubmittedText,
@@ -408,8 +355,8 @@ class DashboardTab extends StatelessWidget {
               icon: PhosphorIconsDuotone.slidersHorizontal,
               title: 'Anggaran Resmi Belum Aktif',
               subtitle: readyCount > 0
-                  ? '$readyCount skenario siap diajukan ke Bendahara melalui Scenario Lab.'
-                  : 'Sesuaikan item skenario di Scenario Lab agar sesuai pagu lalu ajukan ke Bendahara.',
+                  ? '$readyCount skenario siap diajukan ke Bendahara di Scenario Lab.'
+                  : 'Sesuaikan item skenario agar sesuai pagu lalu ajukan ke Bendahara.',
               bgColor: AppColors.statusPartialBg,
               borderColor: AppColors.statusPartialBorder,
               textColor: AppColors.statusPartialText,
@@ -425,7 +372,7 @@ class DashboardTab extends StatelessWidget {
             icon: PhosphorIconsDuotone.info,
             title: 'Menunggu Anggaran Resmi Disetujui',
             subtitle:
-                'Ketua Kegiatan sedang menyiapkan rancangan anggaran dan menunggu persetujuan Bendahara.',
+                'Ketua Kegiatan sedang menyusun rancangan anggaran untuk persetujuan Bendahara.',
             bgColor: AppColors.statusPartialBg,
             borderColor: AppColors.statusPartialBorder,
             textColor: AppColors.statusPartialText,
@@ -442,8 +389,7 @@ class DashboardTab extends StatelessWidget {
               _buildActionBanner(
                 icon: PhosphorIconsDuotone.xCircle,
                 title: 'Pengajuan "${latest.title}" Ditolak',
-                subtitle: latest.rejectionReason ??
-                    'Periksa rincian alasan penolakan.',
+                subtitle: latest.rejectionReason ?? 'Periksa rincian alasan penolakan.',
                 bgColor: AppColors.statusRejectedBg,
                 borderColor: AppColors.statusRejectedBorder,
                 textColor: AppColors.statusRejectedText,
@@ -482,56 +428,54 @@ class DashboardTab extends StatelessWidget {
   }) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
-      child: PressScaleFeedback(
-        child: Material(
-          color: bgColor,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(10),
-            child: Container(
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: borderColor),
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  PhosphorIcon(icon, size: 20, color: textColor),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: textColor,
-                          ),
+      child: Material(
+        color: bgColor,
+        borderRadius: BorderRadius.circular(12),
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: borderColor),
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                PhosphorIcon(icon, size: 20, color: textColor),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w700,
+                          color: textColor,
                         ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: textColor,
-                            height: 1.35,
-                          ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: textColor,
+                          height: 1.35,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 6),
-                  PhosphorIcon(
-                    PhosphorIconsRegular.caretRight,
-                    size: 16,
-                    color: textColor,
-                  ),
-                ],
-              ),
+                ),
+                const SizedBox(width: 6),
+                PhosphorIcon(
+                  PhosphorIconsRegular.caretRight,
+                  size: 16,
+                  color: textColor,
+                ),
+              ],
             ),
           ),
         ),
@@ -539,86 +483,102 @@ class DashboardTab extends StatelessWidget {
     );
   }
 
-  Widget _buildQuickActionDock(EventModel event) {
-    final hasActive = report?.hasActiveBudget ?? false;
-    final items = <Widget>[
-      if (hasActive)
-        _QuickActionTile(
-          icon: PhosphorIconsDuotone.plusCircle,
-          label: 'Ajukan Biaya',
-          accent: true,
-          onTap: onOpenExpenseCreate,
-        ),
-      if (organization.isBendahara)
-        _QuickActionTile(
-          icon: PhosphorIconsDuotone.listChecks,
-          label: 'Review Kas',
-          onTap: () => onOpenBendaharaReview(initialTabIndex: 0),
-        ),
-      _QuickActionTile(
-        icon: PhosphorIconsDuotone.slidersHorizontal,
-        label: 'Scenario Lab',
-        onTap: onOpenScenarios,
-      ),
-      _QuickActionTile(
-        icon: PhosphorIconsDuotone.sealCheck,
-        label: 'Versi RAB',
-        onTap: onOpenBudgetVersions,
-      ),
-    ];
-
-    return Row(
-      children: [
-        for (int i = 0; i < items.length; i++) ...[
-          if (i > 0) const SizedBox(width: 8),
-          Expanded(child: items[i]),
+  Widget _buildQuickActionsRow(bool hasActive) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          if (hasActive) ...[
+            _ActionPill(
+              icon: PhosphorIconsBold.plus,
+              label: 'Ajukan Biaya',
+              isPrimary: true,
+              onTap: onOpenExpenseCreate,
+            ),
+            const SizedBox(width: 8),
+          ],
+          if (organization.isBendahara) ...[
+            _ActionPill(
+              icon: PhosphorIconsRegular.listChecks,
+              label: 'Review Kas',
+              onTap: () => onOpenBendaharaReview(initialTabIndex: 0),
+            ),
+            const SizedBox(width: 8),
+          ],
+          _ActionPill(
+            icon: PhosphorIconsRegular.slidersHorizontal,
+            label: 'Scenario Lab',
+            onTap: onOpenScenarios,
+          ),
+          const SizedBox(width: 8),
+          _ActionPill(
+            icon: PhosphorIconsRegular.sealCheck,
+            label: 'Versi RAB',
+            onTap: onOpenBudgetVersions,
+          ),
         ],
-      ],
+      ),
     );
   }
 
-  Widget _buildStatusPulseStrip() {
+  Widget _buildStatusSummaryStrip() {
     final submittedCount = expenses.where((e) => e.isPending).length;
     final approvedCount =
         expenses.where((e) => e.isApproved || e.isPartiallyPaid).length;
     final paidCount = expenses.where((e) => e.isPaid).length;
 
-    return Row(
-      children: [
-        Expanded(
-          child: _StatusPulseCard(
-            label: 'Menunggu',
-            count: submittedCount,
-            icon: PhosphorIconsBold.clock,
-            accentColor: AppColors.statusSubmittedText,
-            onTap: () => onOpenExpensesWithFilter('submitted'),
+    return Card(
+      child: Column(
+        children: [
+          IntrinsicHeight(
+            child: Row(
+              children: [
+                Expanded(
+                  child: _SummarySegment(
+                    label: 'Menunggu',
+                    count: submittedCount,
+                    accentColor: AppColors.statusSubmittedText,
+                    onTap: () => onOpenExpensesWithFilter('submitted'),
+                  ),
+                ),
+                const VerticalDivider(width: 1, indent: 12, endIndent: 12),
+                Expanded(
+                  child: _SummarySegment(
+                    label: 'Disetujui',
+                    count: approvedCount,
+                    accentColor: AppColors.statusApprovedText,
+                    onTap: () => onOpenExpensesWithFilter('approved'),
+                  ),
+                ),
+                const VerticalDivider(width: 1, indent: 12, endIndent: 12),
+                Expanded(
+                  child: _SummarySegment(
+                    label: 'Lunas',
+                    count: paidCount,
+                    accentColor: AppColors.statusPaidText,
+                    onTap: () => onOpenExpensesWithFilter('paid'),
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatusPulseCard(
-            label: 'Disetujui',
-            count: approvedCount,
-            icon: PhosphorIconsBold.checkCircle,
-            accentColor: AppColors.statusApprovedText,
-            onTap: () => onOpenExpensesWithFilter('approved'),
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _StatusPulseCard(
-            label: 'Lunas',
-            count: paidCount,
-            icon: PhosphorIconsFill.sealCheck,
-            accentColor: AppColors.statusPaidText,
-            onTap: () => onOpenExpensesWithFilter('paid'),
-          ),
-        ),
-      ],
+          if (expensesHasMore && totalExpensesCount > expenses.length) ...[
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              child: Text(
+                'Ringkasan dari ${expenses.length} pengajuan terbaru (total $totalExpensesCount)',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 11, color: AppColors.textMuted),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 
-  Widget _buildPlannedItemsSection(EventModel event) {
+  Widget _buildPlannedItemsSection() {
     final hasActive = report?.hasActiveBudget ?? false;
     final breakdown = report?.itemsBreakdown ?? [];
 
@@ -641,33 +601,20 @@ class DashboardTab extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   Expanded(
-                    child: Row(
-                      children: [
-                        const PhosphorIcon(
-                          PhosphorIconsDuotone.slidersHorizontal,
-                          size: 18,
-                          color: AppColors.forest,
-                          duotoneSecondaryColor: AppColors.growth,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            'Simulasi: ${preview.name}',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      'Simulasi: ${preview.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.textPrimary,
+                      ),
                     ),
                   ),
                   TextButton(
                     onPressed: onOpenScenarios,
-                    child: const Text('Buka Lab', style: TextStyle(fontSize: 12)),
+                    child: const Text('Buka Lab', style: TextStyle(fontSize: 13)),
                   ),
                 ],
               ),
@@ -710,8 +657,8 @@ class DashboardTab extends StatelessWidget {
                       color: AppColors.textMuted,
                     ),
                   ),
-                  AnimatedCurrencyText(
-                    value: preview.scenarioTotal,
+                  Text(
+                    CurrencyFormatter.format(preview.scenarioTotal),
                     style: AppTheme.moneyStyle.copyWith(
                       fontSize: 14,
                       color: preview.isDeficit
@@ -733,26 +680,13 @@ class DashboardTab extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Row(
-              children: [
-                PhosphorIcon(
-                  PhosphorIconsDuotone.chartPieSlice,
-                  size: 18,
-                  color: AppColors.forest,
-                  duotoneSecondaryColor: AppColors.growth,
-                ),
-                SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Pos Anggaran Terencana',
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.forest,
-                    ),
-                  ),
-                ),
-              ],
+            const Text(
+              'Pos Anggaran Terencana',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
             ),
             const SizedBox(height: 6),
             const Text(
@@ -763,7 +697,7 @@ class DashboardTab extends StatelessWidget {
               const SizedBox(height: 12),
               AppButton.ghost(
                 label: 'Susun Skenario di Scenario Lab',
-                icon: PhosphorIconsDuotone.slidersHorizontal,
+                icon: PhosphorIconsRegular.slidersHorizontal,
                 size: AppButtonSize.compact,
                 fullWidth: true,
                 onPressed: onOpenScenarios,
@@ -785,31 +719,21 @@ class DashboardTab extends StatelessWidget {
           children: [
             Row(
               children: [
-                const PhosphorIcon(
-                  PhosphorIconsDuotone.receipt,
-                  size: 18,
-                  color: AppColors.forest,
-                  duotoneSecondaryColor: AppColors.growth,
-                ),
-                const SizedBox(width: 8),
                 const Expanded(
                   child: Text(
                     'Pengajuan Terbaru',
                     style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: AppColors.forest,
+                      color: AppColors.textPrimary,
                     ),
                   ),
                 ),
                 TextButton(
                   onPressed: () => onOpenExpensesWithFilter('all'),
                   style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    minimumSize: const Size(44, 38),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    minimumSize: const Size(44, 40),
                     tapTargetSize: MaterialTapTargetSize.padded,
                   ),
                   child: const Text(
@@ -819,7 +743,7 @@ class DashboardTab extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 4),
             ...List.generate(recent.length, (i) {
               final item = recent[i];
               return Column(
@@ -847,9 +771,9 @@ class DashboardTab extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    fontSize: 13,
+                                    fontSize: 14,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.forest,
+                                    color: AppColors.textPrimary,
                                   ),
                                 ),
                                 const SizedBox(height: 4),
@@ -876,7 +800,7 @@ class DashboardTab extends StatelessWidget {
                           Text(
                             CurrencyFormatter.format(item.requestedAmount),
                             style: AppTheme.moneyStyle.copyWith(
-                              fontSize: 13,
+                              fontSize: 14,
                               fontWeight: FontWeight.w700,
                               color: AppColors.forest,
                             ),
@@ -893,124 +817,54 @@ class DashboardTab extends StatelessWidget {
       ),
     );
   }
-
-  Widget _buildPrimaryAction(EventModel event) {
-    final hasActive = report?.hasActiveBudget ?? false;
-    final pendingBudgets = budgetVersions.where((v) => v.isSubmitted).toList();
-    final submittedCount = expenses.where((e) => e.isPending).length;
-    final approvedCount =
-        expenses.where((e) => e.isApproved || e.isPartiallyPaid).length;
-
-    late final String ctaLabel;
-    late final Object ctaIcon;
-    late final VoidCallback ctaAction;
-    bool useAccent = true;
-
-    if (organization.isBendahara) {
-      final actionableBudget = pendingBudgets
-          .where((b) => b.submittedBy == null || b.submittedBy != currentUserId)
-          .toList();
-      if (submittedCount > 0) {
-        ctaLabel = 'Tinjau Pengajuan ($submittedCount)';
-        ctaIcon = PhosphorIconsDuotone.listChecks;
-        ctaAction = () => onOpenBendaharaReview(initialTabIndex: 0);
-        useAccent = false;
-      } else if (actionableBudget.isNotEmpty) {
-        ctaLabel = 'Review Anggaran #${actionableBudget.first.versionNumber}';
-        ctaIcon = PhosphorIconsDuotone.sealCheck;
-        ctaAction = () => onOpenBudgetVersionDetail(actionableBudget.first);
-        useAccent = false;
-      } else if (approvedCount > 0) {
-        ctaLabel = 'Catat Pembayaran ($approvedCount)';
-        ctaIcon = PhosphorIconsDuotone.moneyWavy;
-        ctaAction = () => onOpenBendaharaReview(initialTabIndex: 1);
-      } else {
-        ctaLabel = 'Lihat Riwayat Pengeluaran';
-        ctaIcon = PhosphorIconsDuotone.receipt;
-        ctaAction = () => onOpenExpensesWithFilter('all');
-      }
-    } else if (organization.isKetua && !hasActive) {
-      ctaLabel = 'Kelola Skenario Anggaran';
-      ctaIcon = PhosphorIconsDuotone.slidersHorizontal;
-      ctaAction = onOpenScenarios;
-      useAccent = false;
-    } else if (hasActive) {
-      ctaLabel = 'Ajukan Pengeluaran';
-      ctaIcon = PhosphorIconsDuotone.plusCircle;
-      ctaAction = onOpenExpenseCreate;
-    } else {
-      ctaLabel = 'Lihat Versi Anggaran';
-      ctaIcon = PhosphorIconsDuotone.sealCheck;
-      ctaAction = onOpenBudgetVersions;
-      useAccent = false;
-    }
-
-    return useAccent
-        ? AppButton.accent(
-            label: ctaLabel,
-            icon: ctaIcon,
-            onPressed: ctaAction,
-          )
-        : AppButton(
-            label: ctaLabel,
-            icon: ctaIcon,
-            onPressed: ctaAction,
-          );
-  }
 }
 
-class _QuickActionTile extends StatelessWidget {
+class _ActionPill extends StatelessWidget {
   final Object icon;
   final String label;
-  final bool accent;
+  final bool isPrimary;
   final VoidCallback onTap;
 
-  const _QuickActionTile({
+  const _ActionPill({
     required this.icon,
     required this.label,
-    this.accent = false,
+    this.isPrimary = false,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return PressScaleFeedback(
-      child: Material(
-        color: accent ? AppColors.growth : AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 74),
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: accent ? AppColors.growth : AppColors.border,
-              ),
-            ),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
+    final bg = isPrimary ? AppColors.growth : AppColors.surface;
+    final fg = AppColors.forest;
+    final border = isPrimary ? AppColors.growth : AppColors.border;
+
+    return Material(
+      color: bg,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(22),
+        side: BorderSide(color: border),
+      ),
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        borderRadius: BorderRadius.circular(22),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 42),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                PhosphorIcon(
-                  icon,
-                  size: 22,
-                  color: AppColors.forest,
-                  duotoneSecondaryColor:
-                      accent ? AppColors.forest : AppColors.growth,
-                  duotoneSecondaryOpacity: 0.3,
-                ),
-                const SizedBox(height: 6),
+                PhosphorIcon(icon, size: 16, color: fg),
+                const SizedBox(width: 6),
                 Text(
                   label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 11,
+                  style: TextStyle(
+                    fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.forest,
+                    color: fg,
                   ),
                 ),
               ],
@@ -1022,67 +876,100 @@ class _QuickActionTile extends StatelessWidget {
   }
 }
 
-class _StatusPulseCard extends StatelessWidget {
+class _SummarySegment extends StatelessWidget {
   final String label;
   final int count;
-  final Object icon;
   final Color accentColor;
   final VoidCallback onTap;
 
-  const _StatusPulseCard({
+  const _SummarySegment({
     required this.label,
     required this.count,
-    required this.icon,
     required this.accentColor,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    return PressScaleFeedback(
-      child: Material(
-        color: AppColors.surface,
-        borderRadius: BorderRadius.circular(10),
-        child: InkWell(
-          onTap: onTap,
-          borderRadius: BorderRadius.circular(10),
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 68),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.border),
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      borderRadius: BorderRadius.circular(12),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              count.toString(),
+              style: AppTheme.moneyStyle.copyWith(
+                fontSize: 18,
+                fontWeight: FontWeight.w800,
+                color: accentColor,
+              ),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            const SizedBox(height: 2),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusSummaryShimmer extends StatelessWidget {
+  const _StatusSummaryShimmer();
+
+  @override
+  Widget build(BuildContext context) {
+    return const ShimmerSection(
+      label: 'Memuat ringkasan status pengajuan...',
+      child: Card(
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+          child: Row(
+            children: [
+              Expanded(
+                child: Column(
                   children: [
-                    AnimatedCountText(
-                      count: count,
-                      style: AppTheme.moneyStyle.copyWith(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: accentColor,
-                      ),
-                    ),
-                    PhosphorIcon(icon, size: 16, color: accentColor),
+                    ShimmerBox(width: 28, height: 20),
+                    SizedBox(height: 6),
+                    ShimmerBox(width: 58, height: 11),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.textSecondary,
-                  ),
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  children: [
+                    ShimmerBox(width: 28, height: 20),
+                    SizedBox(height: 6),
+                    ShimmerBox(width: 58, height: 11),
+                  ],
                 ),
-              ],
-            ),
+              ),
+              SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  children: [
+                    ShimmerBox(width: 28, height: 20),
+                    SizedBox(height: 6),
+                    ShimmerBox(width: 48, height: 11),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
