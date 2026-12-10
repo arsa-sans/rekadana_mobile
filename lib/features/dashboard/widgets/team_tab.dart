@@ -3,10 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../../core/constants/app_colors.dart';
 import '../../../core/utils/date_formatter.dart';
+import '../../../core/utils/error_sanitizer.dart';
 import '../../../core/widgets/app_button.dart';
 import '../../../core/widgets/app_text_field.dart';
 import '../../../core/widgets/confirmation_dialog.dart';
-import '../../../core/widgets/reka_motion.dart';
 import '../../../core/widgets/shimmer_skeleton.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../organization/member_service.dart';
@@ -19,7 +19,6 @@ class TeamTab extends StatefulWidget {
   final String? currentUserId;
   final String currentUserName;
   final String currentUserEmail;
-  final String currentBaseUrl;
   final List<OrganizationMemberModel> members;
   final List<OrganizationInviteModel> invites;
   final MemberService memberService;
@@ -30,7 +29,6 @@ class TeamTab extends StatefulWidget {
   final VoidCallback onPickOrganization;
   final VoidCallback onCreateOrganization;
   final VoidCallback onJoinOrganization;
-  final VoidCallback onOpenServerConfig;
   final VoidCallback onLogout;
 
   const TeamTab({
@@ -40,7 +38,6 @@ class TeamTab extends StatefulWidget {
     required this.currentUserId,
     required this.currentUserName,
     required this.currentUserEmail,
-    required this.currentBaseUrl,
     required this.members,
     required this.invites,
     required this.memberService,
@@ -51,7 +48,6 @@ class TeamTab extends StatefulWidget {
     required this.onPickOrganization,
     required this.onCreateOrganization,
     required this.onJoinOrganization,
-    required this.onOpenServerConfig,
     required this.onLogout,
   });
 
@@ -63,11 +59,13 @@ class _TeamTabState extends State<TeamTab> {
   String? _mutatingMemberId;
   String? _revokingInviteId;
 
-  Future<void> _showAddMemberDialog() async {
-    final added = await showDialog<OrganizationMemberModel>(
+  Future<void> _showAddMemberSheet() async {
+    final added = await showModalBottomSheet<OrganizationMemberModel>(
       context: context,
-      barrierDismissible: false,
-      builder: (_) => _AddMemberDialog(
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _AddMemberSheet(
         organizationId: widget.organization.id,
         memberService: widget.memberService,
       ),
@@ -75,7 +73,9 @@ class _TeamTabState extends State<TeamTab> {
     if (added != null && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('${added.name} ditambahkan sebagai ${added.roleDisplayTitle}.'),
+          content: Text(
+            '${added.name} ditambahkan sebagai ${added.roleDisplayTitle}.',
+          ),
           backgroundColor: AppColors.forest,
         ),
       );
@@ -83,11 +83,13 @@ class _TeamTabState extends State<TeamTab> {
     }
   }
 
-  Future<void> _showCreateInviteDialog() async {
-    final created = await showDialog<OrganizationInviteModel>(
+  Future<void> _showCreateInviteSheet() async {
+    final created = await showModalBottomSheet<OrganizationInviteModel>(
       context: context,
-      barrierDismissible: false,
-      builder: (_) => _CreateInviteDialog(
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => _CreateInviteSheet(
         organizationId: widget.organization.id,
         memberService: widget.memberService,
       ),
@@ -97,7 +99,7 @@ class _TeamTabState extends State<TeamTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Kode undangan ${created.code} dibuat dan disalin ke papan klip.'),
+          content: Text('Kode undangan ${created.code} dibuat dan disalin.'),
           backgroundColor: AppColors.forest,
         ),
       );
@@ -120,7 +122,9 @@ class _TeamTabState extends State<TeamTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('Peran ${updated.name} diubah menjadi ${updated.roleDisplayTitle}.'),
+          content: Text(
+            'Peran ${updated.name} diubah menjadi ${updated.roleDisplayTitle}.',
+          ),
           backgroundColor: AppColors.forest,
         ),
       );
@@ -129,7 +133,7 @@ class _TeamTabState extends State<TeamTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -169,7 +173,7 @@ class _TeamTabState extends State<TeamTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -195,7 +199,8 @@ class _TeamTabState extends State<TeamTab> {
     final confirmed = await ConfirmationDialog.show(
       context,
       title: 'Nonaktifkan Kode Undangan?',
-      message: 'Kode ${invite.code} tidak akan bisa dipakai lagi untuk bergabung.',
+      message:
+          'Kode ${invite.code} tidak dapat digunakan lagi untuk bergabung ke organisasi.',
       confirmLabel: 'Nonaktifkan',
       isDestructive: true,
     );
@@ -219,7 +224,7 @@ class _TeamTabState extends State<TeamTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -234,7 +239,8 @@ class _TeamTabState extends State<TeamTab> {
     final confirmed = await ConfirmationDialog.show(
       context,
       title: 'Keluar dari Akun?',
-      message: 'Anda perlu masuk kembali untuk mengakses organisasi dan anggaran kegiatan.',
+      message:
+          'Anda perlu masuk kembali untuk mengakses organisasi dan anggaran kegiatan.',
       confirmLabel: 'Keluar',
       isDestructive: true,
     );
@@ -249,18 +255,19 @@ class _TeamTabState extends State<TeamTab> {
       onRefresh: widget.onRefresh,
       color: AppColors.forest,
       child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           _buildIdentityAndOrgCard(),
-          const SizedBox(height: 16),
-          if (widget.memberApiUnavailable) ...[
-            _buildServerUpgradeBanner(),
-            const SizedBox(height: 16),
+          const SizedBox(height: 14),
+          if (!widget.isLoading && widget.memberApiUnavailable) ...[
+            _buildTeamUnavailableBanner(),
+            const SizedBox(height: 14),
           ] else ...[
             _buildMembersSection(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             _buildInvitesSection(),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
           ],
           _buildWorkspaceActionsCard(),
         ],
@@ -305,7 +312,7 @@ class _TeamTabState extends State<TeamTab> {
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                       if (widget.currentUserEmail.isNotEmpty)
@@ -346,42 +353,28 @@ class _TeamTabState extends State<TeamTab> {
                         style: const TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 4),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: AppColors.mint,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: AppColors.border),
-                            ),
-                            child: Text(
-                              widget.organization.roleDisplayTitle,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
-                              ),
-                            ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.mint,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: AppColors.border),
+                        ),
+                        child: Text(
+                          widget.organization.roleDisplayTitle,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.forest,
                           ),
-                          Text(
-                            '@${widget.organization.slug}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: AppColors.textMuted,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     ],
                   ),
@@ -401,52 +394,59 @@ class _TeamTabState extends State<TeamTab> {
     );
   }
 
-  Widget _buildServerUpgradeBanner() {
+  Widget _buildTeamUnavailableBanner() {
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.statusPartialBg,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.statusPartialBorder),
       ),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Row(
-            children: [
-              PhosphorIcon(
-                PhosphorIconsDuotone.cloudSlash,
-                size: 18,
-                color: AppColors.statusPartialText,
-              ),
-              SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  'Fitur Tim Belum Aktif di Server Ini',
+          const PhosphorIcon(
+            PhosphorIconsDuotone.info,
+            size: 20,
+            color: AppColors.statusPartialText,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Manajemen Tim Belum Tersedia',
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w700,
                     color: AppColors.statusPartialText,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          const Text(
-            'Endpoint manajemen anggota dan kode undangan mengembalikan HTTP 404 pada server terhubung. Deploy pembaruan backend RekaDana atau arahkan Base URL ke server lokal untuk mengelola anggota.',
-            style: TextStyle(
-              fontSize: 12,
-              color: AppColors.textPrimary,
-              height: 1.45,
+                const SizedBox(height: 4),
+                const Text(
+                  'Daftar anggota dan kode undangan belum dapat dimuat saat ini. Tarik ke bawah untuk mencoba lagi.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: AppColors.textPrimary,
+                    height: 1.4,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: widget.onRefresh,
+                  style: TextButton.styleFrom(
+                    minimumSize: const Size(44, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                  ),
+                  icon: const PhosphorIcon(
+                    PhosphorIconsRegular.arrowsClockwise,
+                    size: 16,
+                  ),
+                  label: const Text('Muat Ulang'),
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 10),
-          AppButton.ghost(
-            label: 'Atur Alamat Server',
-            size: AppButtonSize.compact,
-            fullWidth: false,
-            onPressed: widget.onOpenServerConfig,
           ),
         ],
       ),
@@ -471,13 +471,13 @@ class _TeamTabState extends State<TeamTab> {
                         style: const TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         widget.organization.isKetua
-                            ? 'Tambahkan rekan panitia via email atau atur pembagian peran.'
+                            ? 'Tambahkan rekan panitia atau atur pembagian peran.'
                             : 'Daftar pengurus aktif di organisasi ini.',
                         style: const TextStyle(
                           fontSize: 12,
@@ -491,44 +491,53 @@ class _TeamTabState extends State<TeamTab> {
                   const SizedBox(width: 8),
                   AppButton.accent(
                     label: 'Tambah',
-                    icon: PhosphorIconsDuotone.userPlus,
+                    icon: PhosphorIconsBold.userPlus,
                     size: AppButtonSize.compact,
                     fullWidth: false,
-                    onPressed: _showAddMemberDialog,
+                    onPressed: _showAddMemberSheet,
                   ),
                 ],
               ],
             ),
-            if (widget.members.isNotEmpty) ...[
+            if (!widget.isLoading && widget.members.isNotEmpty) ...[
               const SizedBox(height: 12),
               _buildRoleCompositionStrip(),
             ],
             const SizedBox(height: 12),
-            if (widget.isLoading && widget.members.isEmpty)
+            if (widget.isLoading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: ListCardSkeleton(itemCount: 2),
+                child: TeamMembersSkeleton(itemCount: 3),
               )
             else if (widget.errorMessage != null && widget.members.isEmpty)
               ErrorStateView(
                 message: widget.errorMessage!,
                 onRetry: widget.onRefresh,
               )
-            else if (widget.members.isEmpty)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 12),
-                child: Text(
-                  'Belum ada anggota lain di organisasi ini.',
-                  style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+            else ...[
+              if (widget.errorMessage != null)
+                InlineErrorBanner(
+                  message: widget.errorMessage!,
+                  onRetry: widget.onRefresh,
                 ),
-              )
-            else
-              ...widget.members.asMap().entries.map(
-                (entry) => StaggeredEntrance(
-                  index: entry.key,
-                  child: _buildMemberTile(entry.value),
-                ),
-              ),
+              if (widget.members.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 12),
+                  child: Text(
+                    'Belum ada anggota lain di organisasi ini.',
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                )
+              else
+                ...widget.members.asMap().entries.map(
+                      (entry) => Column(
+                        children: [
+                          if (entry.key > 0) const Divider(height: 1),
+                          _buildMemberTile(entry.value),
+                        ],
+                      ),
+                    ),
+            ],
           ],
         ),
       ),
@@ -556,7 +565,7 @@ class _TeamTabState extends State<TeamTab> {
 
   Widget _buildRoleChip(String label, int count) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
       decoration: BoxDecoration(
         color: AppColors.mintSoft,
         borderRadius: BorderRadius.circular(8),
@@ -565,8 +574,8 @@ class _TeamTabState extends State<TeamTab> {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          AnimatedCountText(
-            count: count,
+          Text(
+            count.toString(),
             style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.w800,
@@ -595,35 +604,23 @@ class _TeamTabState extends State<TeamTab> {
         ? member.name.trim()[0].toUpperCase()
         : 'A';
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        color: AppColors.cloud,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 36,
-            height: 36,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              color: isSelf ? AppColors.forest : AppColors.mint,
-              borderRadius: BorderRadius.circular(8),
-            ),
+          CircleAvatar(
+            radius: 19,
+            backgroundColor: AppColors.mint,
             child: Text(
               avatarChar,
-              style: TextStyle(
+              style: const TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: isSelf ? AppColors.onPrimary : AppColors.forest,
+                color: AppColors.forest,
               ),
             ),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 12),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -638,7 +635,7 @@ class _TeamTabState extends State<TeamTab> {
                       style: const TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.forest,
+                        color: AppColors.textPrimary,
                       ),
                     ),
                     if (isSelf)
@@ -648,7 +645,7 @@ class _TeamTabState extends State<TeamTab> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.forest,
+                          color: AppColors.mint,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: const Text(
@@ -656,37 +653,31 @@ class _TeamTabState extends State<TeamTab> {
                           style: TextStyle(
                             fontSize: 10,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.onPrimary,
+                            color: AppColors.forest,
                           ),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 2),
+                if (member.email.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    member.email,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textSecondary,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 4),
                 Text(
-                  member.email,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+                  member.roleDisplayTitle,
                   style: const TextStyle(
                     fontSize: 12,
-                    color: AppColors.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                  decoration: BoxDecoration(
-                    color: AppColors.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Text(
-                    member.roleDisplayTitle,
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.forest,
-                    ),
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.forest,
                   ),
                 ),
               ],
@@ -695,14 +686,11 @@ class _TeamTabState extends State<TeamTab> {
           if (widget.organization.isKetua)
             if (isMutating)
               const Padding(
-                padding: EdgeInsets.all(10),
-                child: SizedBox(
-                  width: 20,
-                  height: 20,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: AppColors.forest,
-                  ),
+                padding: EdgeInsets.all(8.0),
+                child: ShimmerBox(
+                  width: 24,
+                  height: 24,
+                  borderRadius: 6,
                 ),
               )
             else
@@ -756,27 +744,19 @@ class _TeamTabState extends State<TeamTab> {
     if (!widget.organization.isKetua) {
       return Card(
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(14),
           child: Row(
             children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: AppColors.mint,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: PhosphorIcon(
-                  PhosphorIconsDuotone.key,
-                  size: 18,
-                  color: AppColors.forest,
-                  duotoneSecondaryColor: AppColors.growth,
-                  duotoneSecondaryOpacity: 0.25,
-                ),
+              const PhosphorIcon(
+                PhosphorIconsDuotone.key,
+                size: 20,
+                color: AppColors.forest,
+                duotoneSecondaryColor: AppColors.growth,
               ),
               const SizedBox(width: 12),
               const Expanded(
                 child: Text(
-                  'Kode undangan dikelola oleh Ketua Kegiatan. Anda tetap dapat bergabung ke organisasi lain menggunakan kode undangan pada menu di bawah.',
+                  'Kode undangan dikelola oleh Ketua Kegiatan. Anda dapat bergabung ke organisasi lain menggunakan menu di bawah.',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.textSecondary,
@@ -807,12 +787,12 @@ class _TeamTabState extends State<TeamTab> {
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.forest,
+                          color: AppColors.textPrimary,
                         ),
                       ),
                       SizedBox(height: 2),
                       Text(
-                        'Bagikan kode ini agar rekan dapat langsung bergabung lewat aplikasi.',
+                        'Bagikan kode ini agar panitia bisa langsung bergabung.',
                         style: TextStyle(
                           fontSize: 12,
                           color: AppColors.textSecondary,
@@ -822,21 +802,23 @@ class _TeamTabState extends State<TeamTab> {
                   ),
                 ),
                 const SizedBox(width: 8),
-                AppButton(
+                AppButton.ghost(
                   label: 'Buat Kode',
-                  icon: PhosphorIconsDuotone.linkSimple,
+                  icon: PhosphorIconsBold.ticket,
                   size: AppButtonSize.compact,
                   fullWidth: false,
-                  onPressed: _showCreateInviteDialog,
+                  onPressed: _showCreateInviteSheet,
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            if (widget.invites.isEmpty)
+            if (widget.isLoading)
+              const TeamInvitesSkeleton(itemCount: 2)
+            else if (widget.invites.isEmpty)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
                 child: Text(
-                  'Belum ada kode undangan aktif. Buat kode baru untuk mengundang Bendahara atau Panitia.',
+                  'Belum ada kode undangan aktif. Tekan Buat Kode untuk membagikan akses tim.',
                   style: TextStyle(
                     fontSize: 13,
                     color: AppColors.textSecondary,
@@ -852,7 +834,7 @@ class _TeamTabState extends State<TeamTab> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(
                     color: AppColors.cloud,
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.border),
                   ),
                   child: Row(
@@ -901,25 +883,18 @@ class _TeamTabState extends State<TeamTab> {
                         tooltip: 'Salin Kode',
                         onPressed: () => _copyInviteCode(invite.code),
                         icon: const PhosphorIcon(
-                          PhosphorIconsDuotone.copy,
+                          PhosphorIconsRegular.copy,
                           size: 20,
                         ),
                         color: AppColors.forest,
-                        constraints: const BoxConstraints(
-                          minWidth: 44,
-                          minHeight: 44,
-                        ),
                       ),
                       if (isRevoking)
                         const Padding(
-                          padding: EdgeInsets.all(10),
-                          child: SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: AppColors.forest,
-                            ),
+                          padding: EdgeInsets.all(12),
+                          child: ShimmerBox(
+                            width: 24,
+                            height: 24,
+                            borderRadius: 6,
                           ),
                         )
                       else
@@ -927,14 +902,10 @@ class _TeamTabState extends State<TeamTab> {
                           tooltip: 'Nonaktifkan Kode',
                           onPressed: () => _revokeInvite(invite),
                           icon: const PhosphorIcon(
-                            PhosphorIconsDuotone.trash,
+                            PhosphorIconsRegular.trash,
                             size: 20,
                           ),
                           color: AppColors.statusRejectedText,
-                          constraints: const BoxConstraints(
-                            minWidth: 44,
-                            minHeight: 44,
-                          ),
                         ),
                     ],
                   ),
@@ -948,149 +919,91 @@ class _TeamTabState extends State<TeamTab> {
 
   Widget _buildWorkspaceActionsCard() {
     return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Organisasi & Pengaturan',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 16, 16, 6),
+            child: Text(
+              'Organisasi & Akun',
               style: TextStyle(
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: FontWeight.w700,
-                color: AppColors.forest,
+                color: AppColors.textPrimary,
               ),
             ),
-            const SizedBox(height: 10),
-            _buildActionRow(
-              icon: PhosphorIconsDuotone.userPlus,
-              title: 'Gabung Organisasi via Kode',
-              subtitle: 'Masukkan kode undangan untuk bergabung ke tim kepanitiaan lain',
-              onTap: widget.onJoinOrganization,
+          ),
+          ListTile(
+            leading: const PhosphorIcon(
+              PhosphorIconsRegular.ticket,
+              color: AppColors.forest,
             ),
-            const Divider(height: 1),
-            _buildActionRow(
-              icon: PhosphorIconsDuotone.buildings,
-              title: 'Buat Organisasi Baru',
-              subtitle: 'Mulai ruang kerja baru dan undang anggota tim Anda',
-              onTap: widget.onCreateOrganization,
+            title: const Text('Gabung Organisasi via Kode'),
+            subtitle: const Text('Masukkan kode undangan tim kepanitiaan lain'),
+            trailing: const PhosphorIcon(
+              PhosphorIconsRegular.caretRight,
+              size: 16,
             ),
-            const Divider(height: 1),
-            _buildActionRow(
-              icon: PhosphorIconsDuotone.arrowsLeftRight,
-              title: 'Ganti Organisasi Aktif (${widget.organizationsCount})',
-              subtitle: 'Beralih antar organisasi atau peran kepanitiaan',
-              onTap: widget.onPickOrganization,
+            onTap: widget.onJoinOrganization,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const PhosphorIcon(
+              PhosphorIconsRegular.buildings,
+              color: AppColors.forest,
             ),
-            const Divider(height: 1),
-            _buildActionRow(
-              icon: PhosphorIconsDuotone.hardDrives,
-              title: 'Alamat Server API',
-              subtitle: widget.currentBaseUrl,
-              onTap: widget.onOpenServerConfig,
+            title: const Text('Buat Organisasi Baru'),
+            subtitle: const Text('Mulai ruang kerja baru dan undang anggota'),
+            trailing: const PhosphorIcon(
+              PhosphorIconsRegular.caretRight,
+              size: 16,
             ),
-            const SizedBox(height: 14),
-            AppButton.ghost(
+            onTap: widget.onCreateOrganization,
+          ),
+          const Divider(height: 1),
+          ListTile(
+            leading: const PhosphorIcon(
+              PhosphorIconsRegular.arrowsLeftRight,
+              color: AppColors.forest,
+            ),
+            title: Text('Ganti Organisasi (${widget.organizationsCount})'),
+            subtitle: const Text('Beralih antar organisasi aktif'),
+            trailing: const PhosphorIcon(
+              PhosphorIconsRegular.caretRight,
+              size: 16,
+            ),
+            onTap: widget.onPickOrganization,
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: AppButton.ghost(
               label: 'Keluar dari Akun',
-              icon: PhosphorIconsDuotone.signOut,
+              icon: PhosphorIconsRegular.signOut,
               foregroundColor: AppColors.statusRejectedText,
               borderColor: AppColors.statusRejectedBorder,
               onPressed: _confirmLogout,
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildActionRow({
-    required Object icon,
-    required String title,
-    required String subtitle,
-    required VoidCallback onTap,
-  }) {
-    return PressScaleFeedback(
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(8),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 52),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-            child: Row(
-              children: [
-                Container(
-                  width: 34,
-                  height: 34,
-                  decoration: BoxDecoration(
-                    color: AppColors.mintSoft,
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Center(
-                    child: PhosphorIcon(
-                      icon,
-                      size: 18,
-                      color: AppColors.forest,
-                      duotoneSecondaryColor: AppColors.growth,
-                      duotoneSecondaryOpacity: 0.25,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.forest,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        subtitle,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: AppColors.textSecondary,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                const PhosphorIcon(
-                  PhosphorIconsRegular.caretRight,
-                  size: 18,
-                  color: AppColors.textMuted,
-                ),
-              ],
-            ),
           ),
-        ),
+        ],
       ),
     );
   }
 }
 
-class _AddMemberDialog extends StatefulWidget {
+class _AddMemberSheet extends StatefulWidget {
   final String organizationId;
   final MemberService memberService;
 
-  const _AddMemberDialog({
+  const _AddMemberSheet({
     required this.organizationId,
     required this.memberService,
   });
 
   @override
-  State<_AddMemberDialog> createState() => _AddMemberDialogState();
+  State<_AddMemberSheet> createState() => _AddMemberSheetState();
 }
 
-class _AddMemberDialogState extends State<_AddMemberDialog> {
+class _AddMemberSheetState extends State<_AddMemberSheet> {
   final _formKey = GlobalKey<FormState>();
   final _emailCtrl = TextEditingController();
   String _selectedRole = 'panitia_anggota';
@@ -1120,7 +1033,7 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
       if (mounted) {
         setState(() {
           _isSubmitting = false;
-          _errorMessage = e.toString();
+          _errorMessage = ErrorSanitizer.friendlyMessage(e);
         });
       }
     }
@@ -1128,213 +1041,39 @@ class _AddMemberDialogState extends State<_AddMemberDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      backgroundColor: AppColors.surface,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
-          child: Form(
-            key: _formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Tambah Anggota via Email',
-                  style: TextStyle(
-                    fontSize: 17,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.forest,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                const Text(
-                  'Pengguna harus sudah mendaftarkan akun di RekaDana terlebih dahulu.',
-                  style: TextStyle(
-                    fontSize: 13,
-                    color: AppColors.textSecondary,
-                    height: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 14),
-                if (_errorMessage != null) ...[
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: AppColors.statusRejectedBg,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(color: AppColors.statusRejectedBorder),
-                    ),
-                    child: Text(
-                      _errorMessage!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.statusRejectedText,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                AppTextField(
-                  controller: _emailCtrl,
-                  label: 'Email Akun Terdaftar',
-                  hint: 'nama@organisasi.id',
-                  keyboardType: TextInputType.emailAddress,
-                  validator: (value) {
-                    if (value == null ||
-                        !value.contains('@') ||
-                        !value.contains('.')) {
-                      return 'Masukkan alamat email yang valid.';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                const Text(
-                  'Peran Kepanitiaan',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.forest,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                DropdownButtonFormField<String>(
-                  initialValue: _selectedRole,
-                  decoration: const InputDecoration(),
-                  items: const [
-                    DropdownMenuItem(
-                      value: 'panitia_anggota',
-                      child: Text('Panitia Pelaksana'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'bendahara',
-                      child: Text('Bendahara'),
-                    ),
-                    DropdownMenuItem(
-                      value: 'ketua_kegiatan',
-                      child: Text('Ketua Kegiatan'),
-                    ),
-                  ],
-                  onChanged: _isSubmitting
-                      ? null
-                      : (value) {
-                          if (value != null) {
-                            setState(() => _selectedRole = value);
-                          }
-                        },
-                ),
-                const SizedBox(height: 20),
-                Row(
-                  children: [
-                    Expanded(
-                      child: AppButton.ghost(
-                        label: 'Batal',
-                        onPressed:
-                            _isSubmitting ? null : () => Navigator.of(context).pop(),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: AppButton(
-                        label: 'Tambahkan',
-                        isLoading: _isSubmitting,
-                        onPressed: _submit,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CreateInviteDialog extends StatefulWidget {
-  final String organizationId;
-  final MemberService memberService;
-
-  const _CreateInviteDialog({
-    required this.organizationId,
-    required this.memberService,
-  });
-
-  @override
-  State<_CreateInviteDialog> createState() => _CreateInviteDialogState();
-}
-
-class _CreateInviteDialogState extends State<_CreateInviteDialog> {
-  String _selectedRole = 'panitia_anggota';
-  int? _expiresInDays = 7;
-  bool _isSubmitting = false;
-  String? _errorMessage;
-
-  Future<void> _submit() async {
-    setState(() {
-      _isSubmitting = true;
-      _errorMessage = null;
-    });
-    try {
-      final invite = await widget.memberService.createInvite(
-        widget.organizationId,
-        role: _selectedRole,
-        expiresInDays: _expiresInDays,
-      );
-      if (mounted) Navigator.of(context).pop(invite);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSubmitting = false;
-          _errorMessage = e.toString();
-        });
-      }
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-      backgroundColor: AppColors.surface,
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Form(
+          key: _formKey,
           child: Column(
             mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Text(
-                'Buat Kode Undangan',
+                'Tambah Anggota',
                 style: TextStyle(
-                  fontSize: 17,
+                  fontSize: 18,
                   fontWeight: FontWeight.w700,
-                  color: AppColors.forest,
+                  color: AppColors.textPrimary,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               const Text(
-                'Siapa pun yang memasukkan kode ini akan bergabung sesuai peran yang dipilih.',
+                'Pengguna harus sudah memiliki akun RekaDana terlebih dahulu.',
                 style: TextStyle(
                   fontSize: 13,
                   color: AppColors.textSecondary,
-                  height: 1.4,
                 ),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: 16),
               if (_errorMessage != null) ...[
                 Container(
-                  width: double.infinity,
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
                     color: AppColors.statusRejectedBg,
-                    borderRadius: BorderRadius.circular(6),
+                    borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.statusRejectedBorder),
                   ),
                   child: Text(
@@ -1347,18 +1086,32 @@ class _CreateInviteDialogState extends State<_CreateInviteDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
+              AppTextField(
+                controller: _emailCtrl,
+                label: 'Email Akun Terdaftar',
+                hint: 'nama@organisasi.id',
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.done,
+                maxLength: 254,
+                validator: (value) {
+                  if (value == null || !value.contains('@') || !value.contains('.')) {
+                    return 'Masukkan email yang valid.';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 14),
               const Text(
-                'Peran yang Diberikan',
+                'Peran Kepanitiaan',
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.forest,
+                  color: AppColors.textPrimary,
                 ),
               ),
               const SizedBox(height: 6),
               DropdownButtonFormField<String>(
                 initialValue: _selectedRole,
-                decoration: const InputDecoration(),
                 items: const [
                   DropdownMenuItem(
                     value: 'panitia_anggota',
@@ -1381,28 +1134,6 @@ class _CreateInviteDialogState extends State<_CreateInviteDialog> {
                         }
                       },
               ),
-              const SizedBox(height: 14),
-              const Text(
-                'Masa Berlaku Kode',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.forest,
-                ),
-              ),
-              const SizedBox(height: 6),
-              DropdownButtonFormField<int?>(
-                initialValue: _expiresInDays,
-                decoration: const InputDecoration(),
-                items: const [
-                  DropdownMenuItem(value: 7, child: Text('7 hari')),
-                  DropdownMenuItem(value: 30, child: Text('30 hari')),
-                  DropdownMenuItem(value: null, child: Text('Tanpa batas waktu')),
-                ],
-                onChanged: _isSubmitting
-                    ? null
-                    : (value) => setState(() => _expiresInDays = value),
-              ),
               const SizedBox(height: 20),
               Row(
                 children: [
@@ -1416,7 +1147,7 @@ class _CreateInviteDialogState extends State<_CreateInviteDialog> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: AppButton(
-                      label: 'Buat Kode',
+                      label: 'Tambahkan',
                       isLoading: _isSubmitting,
                       onPressed: _submit,
                     ),
@@ -1425,6 +1156,173 @@ class _CreateInviteDialogState extends State<_CreateInviteDialog> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CreateInviteSheet extends StatefulWidget {
+  final String organizationId;
+  final MemberService memberService;
+
+  const _CreateInviteSheet({
+    required this.organizationId,
+    required this.memberService,
+  });
+
+  @override
+  State<_CreateInviteSheet> createState() => _CreateInviteSheetState();
+}
+
+class _CreateInviteSheetState extends State<_CreateInviteSheet> {
+  String _selectedRole = 'panitia_anggota';
+  int? _expiresInDays = 7;
+  bool _isSubmitting = false;
+  String? _errorMessage;
+
+  Future<void> _submit() async {
+    setState(() {
+      _isSubmitting = true;
+      _errorMessage = null;
+    });
+    try {
+      final invite = await widget.memberService.createInvite(
+        widget.organizationId,
+        role: _selectedRole,
+        expiresInDays: _expiresInDays,
+      );
+      if (mounted) Navigator.of(context).pop(invite);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+          _errorMessage = ErrorSanitizer.friendlyMessage(e);
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Buat Kode Undangan',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w700,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Siapa pun yang memasukkan kode ini akan bergabung sesuai peran yang dipilih.',
+              style: TextStyle(
+                fontSize: 13,
+                color: AppColors.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_errorMessage != null) ...[
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: AppColors.statusRejectedBg,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: AppColors.statusRejectedBorder),
+                ),
+                child: Text(
+                  _errorMessage!,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.statusRejectedText,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
+            const Text(
+              'Peran yang Diberikan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<String>(
+              initialValue: _selectedRole,
+              items: const [
+                DropdownMenuItem(
+                  value: 'panitia_anggota',
+                  child: Text('Panitia Pelaksana'),
+                ),
+                DropdownMenuItem(
+                  value: 'bendahara',
+                  child: Text('Bendahara'),
+                ),
+                DropdownMenuItem(
+                  value: 'ketua_kegiatan',
+                  child: Text('Ketua Kegiatan'),
+                ),
+              ],
+              onChanged: _isSubmitting
+                  ? null
+                  : (value) {
+                      if (value != null) {
+                        setState(() => _selectedRole = value);
+                      }
+                    },
+            ),
+            const SizedBox(height: 14),
+            const Text(
+              'Masa Berlaku Kode',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: AppColors.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 6),
+            DropdownButtonFormField<int?>(
+              initialValue: _expiresInDays,
+              items: const [
+                DropdownMenuItem(value: 7, child: Text('7 hari')),
+                DropdownMenuItem(value: 30, child: Text('30 hari')),
+                DropdownMenuItem(value: null, child: Text('Tanpa batas waktu')),
+              ],
+              onChanged: _isSubmitting
+                  ? null
+                  : (value) => setState(() => _expiresInDays = value),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Expanded(
+                  child: AppButton.ghost(
+                    label: 'Batal',
+                    onPressed:
+                        _isSubmitting ? null : () => Navigator.of(context).pop(),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: AppButton(
+                    label: 'Buat Kode',
+                    isLoading: _isSubmitting,
+                    onPressed: _submit,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );
