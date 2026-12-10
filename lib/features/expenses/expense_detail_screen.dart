@@ -7,9 +7,11 @@ import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/status_badge.dart';
 import '../../core/widgets/workflow_stepper_card.dart';
 import '../organization/models/organization_model.dart';
@@ -69,8 +71,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     _isLoadingEvidence = widget.initialEvidence == null && widget.initialDetail == null;
     if (widget.initialEvidence == null && widget.initialDetail == null) {
       _loadEvidence();
-    } else if (_canFetchThumbnails) {
-      _primeThumbnailFutures(_evidenceList);
     }
   }
 
@@ -83,15 +83,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     }
   }
 
-  void _primeThumbnailFutures(List<EvidenceModel> items) {
-    for (final item in items) {
-      final isImage = item.detectedFileType == 'jpeg' || item.detectedFileType == 'png';
-      if (isImage) {
-        _thumbnailFutures.putIfAbsent(item.id, () => _fetchThumbnailBytes(item.id));
-      }
-    }
-  }
-
   Future<Uint8List?> _fetchThumbnailBytes(String evidenceId) async {
     try {
       final bytes = await _service.downloadEvidenceBytes(evidenceId);
@@ -101,6 +92,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       return null;
     }
   }
+
+  Future<void> _refreshAll() => Future.wait([_loadDetail(), _loadEvidence()]);
 
   Future<void> _loadDetail() async {
     setState(() {
@@ -127,16 +120,16 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   }
 
   Future<void> _loadEvidence() async {
-    setState(() => _isLoadingEvidence = true);
+    setState(() {
+      _isLoadingEvidence = true;
+      _thumbnailFutures.clear();
+    });
     try {
       final list = await _service.listEvidence(widget.expense.id);
       if (mounted) {
         setState(() {
           _evidenceList = list;
           _isLoadingEvidence = false;
-          if (_canFetchThumbnails) {
-            _primeThumbnailFutures(list);
-          }
         });
       }
     } catch (_) {
@@ -195,7 +188,12 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString().replaceAll('Exception: ', '')),
+          content: Text(
+            ErrorSanitizer.friendlyMessage(
+              e,
+              fallback: 'Gagal mengunggah berkas bukti.',
+            ),
+          ),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -213,34 +211,17 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           future: _service.downloadEvidenceBytes(item.id),
           builder: (context, snapshot) {
             if (snapshot.connectionState == ConnectionState.waiting) {
-              return const Center(
-                child: Card(
-                  child: Padding(
-                    padding: EdgeInsets.all(24.0),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        CircularProgressIndicator(),
-                        SizedBox(height: 16),
-                        Text('Mengambil bukti transaksi...'),
-                      ],
-                    ),
-                  ),
-                ),
-              );
+              return const EvidencePreviewSkeleton();
             }
 
             if (snapshot.hasError) {
               return AlertDialog(
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                backgroundColor: AppColors.surface,
-                title: const Text(
-                  'Gagal Membuka Bukti',
-                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: AppColors.forest),
-                ),
+                title: const Text('Gagal Membuka Bukti'),
                 content: Text(
-                  'Terjadi kendala saat mengunduh berkas: ${snapshot.error}',
-                  style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ErrorSanitizer.friendlyMessage(
+                    snapshot.error,
+                    fallback: 'Terjadi kendala saat mengunduh berkas bukti.',
+                  ),
                 ),
                 actions: [
                   TextButton(
@@ -345,7 +326,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                               ),
                               const SizedBox(height: 12),
                               const Text(
-                                'Dokumen PDF tersimpan aman di private storage dan diverifikasi.',
+                                'Dokumen PDF sudah diverifikasi dan siap dilihat.',
                                 style: TextStyle(color: AppColors.textMuted, fontSize: 12),
                                 textAlign: TextAlign.center,
                               ),
@@ -389,119 +370,117 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     return _approvedAmount;
   }
 
-  // Dialog setujui pengeluaran
   Future<void> _showApproveDialog() async {
     final requestedVal = double.tryParse(_currentExpense.requestedAmount) ?? 0;
     final controller = TextEditingController(text: _currentExpense.requestedAmount);
     bool isSubmitting = false;
 
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            backgroundColor: AppColors.surface,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Setujui Pengeluaran',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
+        builder: (context, setSheetState) {
+          final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Setujui Pengeluaran',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Nominal diajukan: ${CurrencyFormatter.format(requestedVal)}',
+                    style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
+                  ),
+                  const SizedBox(height: 16),
+                  AppTextField(
+                    controller: controller,
+                    label: 'Nominal Disetujui (Rp)',
+                    hint: 'Masukkan nominal',
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.done,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.ghost(
+                          label: 'Batal',
+                          onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Nominal diajukan: ${CurrencyFormatter.format(requestedVal)}',
-                      style: const TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: controller,
-                      label: 'Nominal Disetujui (Rp)',
-                      hint: 'Masukkan nominal',
-                      keyboardType: TextInputType.number,
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton.ghost(
-                            label: 'Batal',
-                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Konfirmasi Setujui',
-                            backgroundColor: AppColors.statusApprovedText,
-                            isLoading: isSubmitting,
-                            onPressed: () async {
-                              final entered = double.tryParse(controller.text.trim()) ?? 0;
-                              if (entered <= 0) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Nominal harus lebih dari 0.'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                                return;
-                              }
-                              if (entered > requestedVal) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Nominal disetujui tidak boleh melebihi pengajuan.'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                                return;
-                              }
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Setujui',
+                          backgroundColor: AppColors.statusApprovedText,
+                          isLoading: isSubmitting,
+                          onPressed: () async {
+                            final entered = double.tryParse(controller.text.trim()) ?? 0;
+                            if (entered <= 0) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nominal harus lebih dari 0.'),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                              return;
+                            }
+                            if (entered > requestedVal) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Nominal disetujui tidak boleh melebihi pengajuan.'),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                              return;
+                            }
 
-                              final messenger = ScaffoldMessenger.of(context);
-                              final navigator = Navigator.of(ctx);
-                              setDialogState(() => isSubmitting = true);
-                              try {
-                                await _service.approveExpense(
-                                  _currentExpense.id,
-                                  approvedAmount: entered.toString(),
-                                );
-                                _hasMutated = true;
-                                if (ctx.mounted) navigator.pop();
-                                if (!mounted) return;
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Pengeluaran berhasil disetujui.'),
-                                    backgroundColor: AppColors.statusApprovedText,
-                                  ),
-                                );
-                                _loadDetail();
-                              } catch (err) {
-                                setDialogState(() => isSubmitting = false);
-                                if (!mounted) return;
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text('Gagal menyetujui: $err'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                              }
-                            },
-                          ),
+                            final messenger = ScaffoldMessenger.of(context);
+                            final navigator = Navigator.of(ctx);
+                            setSheetState(() => isSubmitting = true);
+                            try {
+                              await _service.approveExpense(
+                                _currentExpense.id,
+                                approvedAmount: entered.toString(),
+                              );
+                              _hasMutated = true;
+                              if (ctx.mounted) navigator.pop();
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Pengeluaran berhasil disetujui.'),
+                                  backgroundColor: AppColors.statusApprovedText,
+                                ),
+                              );
+                              _loadDetail();
+                            } catch (err) {
+                              setSheetState(() => isSubmitting = false);
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(ErrorSanitizer.friendlyMessage(err)),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                            }
+                          },
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           );
@@ -511,106 +490,106 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     controller.dispose();
   }
 
-  // Dialog tolak pengeluaran
   Future<void> _showRejectDialog() async {
     final controller = TextEditingController();
     bool isSubmitting = false;
 
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            backgroundColor: AppColors.surface,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Tolak Pengeluaran',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
+        builder: (context, setSheetState) {
+          final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Tolak Pengeluaran',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Berikan alasan penolakan yang jelas (minimal 5 karakter):',
+                    style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
+                  ),
+                  const SizedBox(height: 16),
+                  AppTextField(
+                    controller: controller,
+                    label: 'Alasan Penolakan',
+                    hint: 'Alasan penolakan pengajuan...',
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.done,
+                    maxLength: 500,
+                    maxLines: 3,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.ghost(
+                          label: 'Batal',
+                          onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Berikan alasan penolakan yang spesifik dan jelas (minimal 5 karakter):',
-                      style: TextStyle(fontSize: 13, color: AppColors.textSecondary, height: 1.4),
-                    ),
-                    const SizedBox(height: 16),
-                    AppTextField(
-                      controller: controller,
-                      label: 'Alasan Penolakan',
-                      hint: 'Alasan penolakan pengajuan...',
-                      maxLines: 3,
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton.ghost(
-                            label: 'Batal',
-                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Konfirmasi Tolak',
-                            backgroundColor: AppColors.statusRejectedText,
-                            isLoading: isSubmitting,
-                            onPressed: () async {
-                              final reason = controller.text.trim();
-                              if (reason.length < 5) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Alasan penolakan wajib minimal 5 karakter.'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                                return;
-                              }
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Tolak',
+                          backgroundColor: AppColors.statusRejectedText,
+                          isLoading: isSubmitting,
+                          onPressed: () async {
+                            final reason = controller.text.trim();
+                            if (reason.length < 5) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Alasan penolakan wajib minimal 5 karakter.'),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                              return;
+                            }
 
-                              final messenger = ScaffoldMessenger.of(context);
-                              final navigator = Navigator.of(ctx);
-                              setDialogState(() => isSubmitting = true);
-                              try {
-                                await _service.rejectExpense(_currentExpense.id, reason: reason);
-                                _hasMutated = true;
-                                if (ctx.mounted) navigator.pop();
-                                if (!mounted) return;
-                                messenger.showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Pengeluaran berhasil ditolak.'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                                _loadDetail();
-                              } catch (err) {
-                                setDialogState(() => isSubmitting = false);
-                                if (!mounted) return;
-                                messenger.showSnackBar(
-                                  SnackBar(
-                                    content: Text('Gagal menolak: $err'),
-                                    backgroundColor: AppColors.statusRejectedText,
-                                  ),
-                                );
-                              }
-                            },
-                          ),
+                            final messenger = ScaffoldMessenger.of(context);
+                            final navigator = Navigator.of(ctx);
+                            setSheetState(() => isSubmitting = true);
+                            try {
+                              await _service.rejectExpense(_currentExpense.id, reason: reason);
+                              _hasMutated = true;
+                              if (ctx.mounted) navigator.pop();
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                const SnackBar(
+                                  content: Text('Pengeluaran berhasil ditolak.'),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                              _loadDetail();
+                            } catch (err) {
+                              setSheetState(() => isSubmitting = false);
+                              if (!mounted) return;
+                              messenger.showSnackBar(
+                                SnackBar(
+                                  content: Text(ErrorSanitizer.friendlyMessage(err)),
+                                  backgroundColor: AppColors.statusRejectedText,
+                                ),
+                              );
+                            }
+                          },
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           );
@@ -620,8 +599,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
     controller.dispose();
   }
 
-  // Dialog catat pembayaran
-  String _buildDefaultIdempotencyKey() {
+  String _generateTransactionRef() {
     final prefix = (_currentExpense.id.length >= 8
             ? _currentExpense.id.substring(0, 8)
             : _currentExpense.id)
@@ -632,195 +610,166 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
   Future<void> _showRecordPaymentDialog() async {
     final remaining = _remainingBalance;
     final amountController = TextEditingController(text: remaining.toStringAsFixed(0));
-    final defaultKey = _buildDefaultIdempotencyKey();
-    final keyController = TextEditingController(text: defaultKey);
+    final txRef = _generateTransactionRef();
     final notesController = TextEditingController();
     bool isSubmitting = false;
 
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
+        builder: (context, setSheetState) {
           final entered = double.tryParse(amountController.text.trim()) ?? 0;
           final isOver = entered > remaining;
+          final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            backgroundColor: AppColors.surface,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Catat Pembayaran',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
-                      ),
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Catat Pembayaran',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.mint,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.border),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          const Text(
-                            'Sisa Belum Dibayar:',
-                            style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                          ),
-                          Text(
-                            CurrencyFormatter.format(remaining),
-                            style: AppTheme.moneyStyle.copyWith(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.forest,
-                            ),
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.mintSoft,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
                     ),
-                    const SizedBox(height: 12),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        AppButton.ghost(
-                          label: 'Bayar Lunas',
-                          size: AppButtonSize.compact,
-                          onPressed: () {
-                            setDialogState(() {
-                              amountController.text = remaining.toStringAsFixed(0);
-                            });
-                          },
+                        const Text(
+                          'Sisa Belum Dibayar:',
+                          style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
                         ),
-                        if (remaining > 10000)
-                          AppButton.ghost(
-                            label: '50% Sisa',
-                            size: AppButtonSize.compact,
-                            onPressed: () {
-                              setDialogState(() {
-                                amountController.text = (remaining / 2).floor().toString();
-                              });
-                            },
+                        Text(
+                          CurrencyFormatter.format(remaining),
+                          style: AppTheme.moneyStyle.copyWith(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.forest,
                           ),
+                        ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    AppTextField(
-                      controller: amountController,
-                      label: 'Nominal Dibayar (Rp)',
-                      hint: '0',
-                      keyboardType: TextInputType.number,
-                      errorText: isOver ? 'Melebihi sisa belum dibayar.' : null,
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    AppTextField(
-                      controller: keyController,
-                      label: 'Kunci Idempotensi',
-                      helperText: 'Mencegah duplikasi pembayaran transaksi',
-                      suffixIcon: IconButton(
-                        icon: const PhosphorIcon(
-                          PhosphorIconsRegular.arrowsClockwise,
-                          size: 18,
-                          color: AppColors.forest,
-                        ),
-                        tooltip: 'Buat Kunci Baru',
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      AppButton.ghost(
+                        label: 'Bayar Lunas',
+                        size: AppButtonSize.compact,
                         onPressed: () {
-                          setDialogState(() {
-                            keyController.text = _buildDefaultIdempotencyKey();
+                          setSheetState(() {
+                            amountController.text = remaining.toStringAsFixed(0);
                           });
                         },
                       ),
-                    ),
-                    const SizedBox(height: 12),
-                    AppTextField(
-                      controller: notesController,
-                      label: 'Catatan (opsional)',
-                      hint: 'Referensi transfer / bank',
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AppButton.ghost(
-                            label: 'Batal',
-                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                          ),
+                      if (remaining > 10000)
+                        AppButton.ghost(
+                          label: '50% Sisa',
+                          size: AppButtonSize.compact,
+                          onPressed: () {
+                            setSheetState(() {
+                              amountController.text = (remaining / 2).floor().toString();
+                            });
+                          },
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Simpan Pembayaran',
-                            isLoading: isSubmitting,
-                            onPressed: isSubmitting || isOver || entered <= 0
-                                ? null
-                                : () async {
-                                    final key = keyController.text.trim();
-                                    if (key.length < 8) {
-                                      ScaffoldMessenger.of(context).showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Kunci idempotensi minimal 8 karakter.'),
-                                          backgroundColor: AppColors.statusRejectedText,
-                                        ),
-                                      );
-                                      return;
-                                    }
-
-                                    final messenger = ScaffoldMessenger.of(context);
-                                    final navigator = Navigator.of(ctx);
-                                    setDialogState(() => isSubmitting = true);
-                                    try {
-                                      final result = await _service.recordPayment(
-                                        _currentExpense.id,
-                                        idempotencyKey: key,
-                                        amount: entered.toString(),
-                                        notes: notesController.text.trim(),
-                                      );
-                                      _hasMutated = true;
-
-                                      final isDup = result['isDuplicateReplay'] == true;
-                                      if (ctx.mounted) navigator.pop();
-                                      if (!mounted) return;
-                                      messenger.showSnackBar(
-                                        SnackBar(
-                                          content: Text(
-                                            isDup
-                                                ? 'Pembayaran sudah tercatat sebelumnya (replay idempotensi).'
-                                                : 'Pembayaran berhasil dibukukan.',
-                                          ),
-                                          backgroundColor: AppColors.statusApprovedText,
-                                        ),
-                                      );
-                                      _loadDetail();
-                                    } catch (err) {
-                                      setDialogState(() => isSubmitting = false);
-                                      if (!mounted) return;
-                                      messenger.showSnackBar(
-                                        SnackBar(
-                                          content: Text('Gagal mencatat pembayaran: $err'),
-                                          backgroundColor: AppColors.statusRejectedText,
-                                        ),
-                                      );
-                                    }
-                                  },
-                          ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: amountController,
+                    label: 'Nominal Dibayar (Rp)',
+                    hint: '0',
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.next,
+                    errorText: isOver ? 'Melebihi sisa belum dibayar.' : null,
+                    onChanged: (_) => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: notesController,
+                    label: 'Catatan (opsional)',
+                    hint: 'Referensi transfer / bank',
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.done,
+                    maxLength: 250,
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.ghost(
+                          label: 'Batal',
+                          onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
                         ),
-                      ],
-                    ),
-                  ],
-                ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Simpan Pembayaran',
+                          isLoading: isSubmitting,
+                          onPressed: isSubmitting || isOver || entered <= 0
+                              ? null
+                              : () async {
+                                  final messenger = ScaffoldMessenger.of(context);
+                                  final navigator = Navigator.of(ctx);
+                                  setSheetState(() => isSubmitting = true);
+                                  try {
+                                    final result = await _service.recordPayment(
+                                      _currentExpense.id,
+                                      idempotencyKey: txRef,
+                                      amount: entered.toString(),
+                                      notes: notesController.text.trim(),
+                                    );
+                                    _hasMutated = true;
+
+                                    final isDup = result['isDuplicateReplay'] == true;
+                                    if (ctx.mounted) navigator.pop();
+                                    if (!mounted) return;
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          isDup
+                                              ? 'Pembayaran sudah tercatat sebelumnya.'
+                                              : 'Pembayaran berhasil dibukukan.',
+                                        ),
+                                        backgroundColor: AppColors.statusApprovedText,
+                                      ),
+                                    );
+                                    _loadDetail();
+                                  } catch (err) {
+                                    setSheetState(() => isSubmitting = false);
+                                    if (!mounted) return;
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(ErrorSanitizer.friendlyMessage(err)),
+                                        backgroundColor: AppColors.statusRejectedText,
+                                      ),
+                                    );
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           );
@@ -828,145 +777,144 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       ),
     );
     amountController.dispose();
-    keyController.dispose();
     notesController.dispose();
   }
 
-  // Dialog pembatalan pembayaran (reversal)
   Future<void> _showReverseDialog(PaymentModel payment) async {
     final maxReversible = payment.remainingReversibleAmount;
     final amountController = TextEditingController(text: maxReversible.toStringAsFixed(0));
     final reasonController = TextEditingController();
     bool isSubmitting = false;
 
-    await showDialog<void>(
+    await showModalBottomSheet<void>(
       context: context,
-      barrierDismissible: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
       builder: (ctx) => StatefulBuilder(
-        builder: (context, setDialogState) {
+        builder: (context, setSheetState) {
           final entered = double.tryParse(amountController.text.trim()) ?? 0;
           final isExceeding = entered > maxReversible;
           final isReasonValid = reasonController.text.trim().length >= 5;
+          final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-          return Dialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-            backgroundColor: AppColors.surface,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420),
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(20.0),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Batalkan Pembayaran',
-                      style: TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.forest,
-                      ),
+          return Padding(
+            padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + bottomInset),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Batalkan Pembayaran',
+                    style: TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textPrimary,
                     ),
-                    const SizedBox(height: 12),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: AppColors.statusRejectedBg,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.statusRejectedBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Nominal Asli: ${CurrencyFormatter.format(payment.originalAmount)}',
-                            style: const TextStyle(fontSize: 12, color: AppColors.statusRejectedText),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Maksimal Batal: ${CurrencyFormatter.format(maxReversible)}',
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: AppColors.statusRejectedText,
-                            ),
-                          ),
-                        ],
-                      ),
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.statusRejectedBg,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.statusRejectedBorder),
                     ),
-                    const SizedBox(height: 12),
-                    AppTextField(
-                      controller: amountController,
-                      label: 'Nominal yang Dibatalkan (Rp)',
-                      hint: '0',
-                      keyboardType: TextInputType.number,
-                      errorText: isExceeding ? 'Melebihi batas maksimal.' : null,
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 12),
-                    AppTextField(
-                      controller: reasonController,
-                      label: 'Alasan Pembatalan',
-                      hint: 'Jelaskan alasan pembatalan transaksi...',
-                      helperText: '${reasonController.text.trim().length}/5 karakter minimum',
-                      maxLines: 2,
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    const SizedBox(height: 20),
-                    Row(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Expanded(
-                          child: AppButton.ghost(
-                            label: 'Kembali',
-                            onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
-                          ),
+                        Text(
+                          'Nominal Asli: ${CurrencyFormatter.format(payment.originalAmount)}',
+                          style: const TextStyle(fontSize: 12, color: AppColors.statusRejectedText),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: AppButton(
-                            label: 'Konfirmasi Pembatalan',
-                            backgroundColor: AppColors.statusRejectedText,
-                            isLoading: isSubmitting,
-                            onPressed: isSubmitting || isExceeding || entered <= 0 || !isReasonValid
-                                ? null
-                                : () async {
-                                    final messenger = ScaffoldMessenger.of(context);
-                                    final navigator = Navigator.of(ctx);
-                                    setDialogState(() => isSubmitting = true);
-                                    try {
-                                      await _service.reversePayment(
-                                        payment.id,
-                                        amount: entered.toString(),
-                                        reason: reasonController.text.trim(),
-                                      );
-                                      _hasMutated = true;
-                                      if (ctx.mounted) navigator.pop();
-                                      if (!mounted) return;
-                                      messenger.showSnackBar(
-                                        const SnackBar(
-                                          content: Text('Pembatalan pembayaran berhasil dicatat.'),
-                                          backgroundColor: AppColors.statusApprovedText,
-                                        ),
-                                      );
-                                      _loadDetail();
-                                    } catch (err) {
-                                      setDialogState(() => isSubmitting = false);
-                                      if (!mounted) return;
-                                      messenger.showSnackBar(
-                                        SnackBar(
-                                          content: Text('Gagal membatalkan: $err'),
-                                          backgroundColor: AppColors.statusRejectedText,
-                                        ),
-                                      );
-                                    }
-                                  },
+                        const SizedBox(height: 2),
+                        Text(
+                          'Maksimal Batal: ${CurrencyFormatter.format(maxReversible)}',
+                          style: const TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.statusRejectedText,
                           ),
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: amountController,
+                    label: 'Nominal yang Dibatalkan (Rp)',
+                    hint: '0',
+                    keyboardType: TextInputType.number,
+                    textInputAction: TextInputAction.next,
+                    errorText: isExceeding ? 'Melebihi batas maksimal.' : null,
+                    onChanged: (_) => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 12),
+                  AppTextField(
+                    controller: reasonController,
+                    label: 'Alasan Pembatalan',
+                    hint: 'Jelaskan alasan pembatalan transaksi...',
+                    helperText: '${reasonController.text.trim().length}/5 karakter minimum',
+                    textCapitalization: TextCapitalization.sentences,
+                    textInputAction: TextInputAction.done,
+                    maxLength: 500,
+                    maxLines: 2,
+                    onChanged: (_) => setSheetState(() {}),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: AppButton.ghost(
+                          label: 'Kembali',
+                          onPressed: isSubmitting ? null : () => Navigator.pop(ctx),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: AppButton(
+                          label: 'Konfirmasi Batal',
+                          backgroundColor: AppColors.statusRejectedText,
+                          isLoading: isSubmitting,
+                          onPressed: isSubmitting || isExceeding || entered <= 0 || !isReasonValid
+                              ? null
+                              : () async {
+                                  final messenger = ScaffoldMessenger.of(context);
+                                  final navigator = Navigator.of(ctx);
+                                  setSheetState(() => isSubmitting = true);
+                                  try {
+                                    await _service.reversePayment(
+                                      payment.id,
+                                      amount: entered.toString(),
+                                      reason: reasonController.text.trim(),
+                                    );
+                                    _hasMutated = true;
+                                    if (ctx.mounted) navigator.pop();
+                                    if (!mounted) return;
+                                    messenger.showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Pembatalan pembayaran berhasil dicatat.'),
+                                        backgroundColor: AppColors.statusApprovedText,
+                                      ),
+                                    );
+                                    _loadDetail();
+                                  } catch (err) {
+                                    setSheetState(() => isSubmitting = false);
+                                    if (!mounted) return;
+                                    messenger.showSnackBar(
+                                      SnackBar(
+                                        content: Text(ErrorSanitizer.friendlyMessage(err)),
+                                        backgroundColor: AppColors.statusRejectedText,
+                                      ),
+                                    );
+                                  }
+                                },
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ),
             ),
           );
@@ -1003,17 +951,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           tooltip: 'Kembali',
           onPressed: () => Navigator.of(context).pop(_hasMutated),
         ),
-        actions: [
-          IconButton(
-            icon: const PhosphorIcon(
-              PhosphorIconsRegular.arrowsClockwise,
-              size: 21,
-              color: AppColors.forest,
-            ),
-            tooltip: 'Perbarui Data',
-            onPressed: _loadDetail,
-          ),
-        ],
       ),
       bottomNavigationBar: (canApproveOrReject || canPay)
           ? Container(
@@ -1059,7 +996,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
           : null,
       body: SafeArea(
         child: RefreshIndicator(
-          onRefresh: _loadDetail,
+          onRefresh: _refreshAll,
           color: AppColors.forest,
           child: SingleChildScrollView(
             physics: const AlwaysScrollableScrollPhysics(),
@@ -1248,23 +1185,8 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 ),
                 const SizedBox(height: 10),
 
-                if (_isLoading && _detail == null)
-                  const Center(
-                    child: Padding(
-                      padding: EdgeInsets.all(24.0),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(color: AppColors.forest),
-                          SizedBox(height: 12),
-                          Text(
-                            'Memuat riwayat pembayaran...',
-                            style: TextStyle(fontSize: 13, color: AppColors.textSecondary),
-                          ),
-                        ],
-                      ),
-                    ),
-                  )
+                if (_isLoading)
+                  const PaymentHistorySkeleton(itemCount: 2)
                 else if (_detail == null || _detail!.payments.isEmpty)
                   Container(
                     padding: const EdgeInsets.all(24),
@@ -1338,7 +1260,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             CurrencyFormatter.format(expense.requestedAmount),
           ),
           const Divider(height: 16),
-          if (_detail == null)
+          if (_isLoading)
+            const ExpenseFinancialSummarySkeleton()
+          else if (_detail == null)
             _buildRow(
               'Nominal Disetujui',
               CurrencyFormatter.format(_approvedAmount),
@@ -1503,11 +1427,7 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
             ),
             const SizedBox(width: 8),
             if (_isLoadingEvidence)
-              const SizedBox(
-                width: 16,
-                height: 16,
-                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.forest),
-              )
+              const ShimmerBox(width: 48, height: 14)
             else
               Text(
                 '${_evidenceList.length} file',
@@ -1518,7 +1438,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
         const SizedBox(height: 10),
 
         // Daftar bukti
-        if (!_isLoadingEvidence && _evidenceList.isEmpty)
+        if (_isLoadingEvidence)
+          const EvidenceListSkeleton(itemCount: 2)
+        else if (_evidenceList.isEmpty)
           Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
@@ -1575,15 +1497,18 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
 
         // Tombol unggah bukti baru
         if (_isUploadingEvidence) ...[
-          ClipRRect(
-            borderRadius: BorderRadius.circular(2),
-            child: LinearProgressIndicator(
-              value: _evidenceUploadProgress > 0 ? _evidenceUploadProgress : null,
-              minHeight: 3,
-              backgroundColor: AppColors.mint,
-              valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
-            ),
-          ),
+          if (_evidenceUploadProgress > 0)
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: _evidenceUploadProgress,
+                minHeight: 4,
+                backgroundColor: AppColors.mint,
+                valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
+              ),
+            )
+          else
+            const ShimmerBox(height: 4, borderRadius: 2),
           const SizedBox(height: 6),
           Text(
             _evidenceUploadProgress > 0
@@ -1633,6 +1558,9 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
       leadingPreview = FutureBuilder<Uint8List?>(
         future: thumbFuture,
         builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const ShimmerBox(width: 44, height: 44, borderRadius: 6);
+          }
           final bytes = snapshot.data;
           if (bytes != null && bytes.isNotEmpty) {
             return ClipRRect(
@@ -1749,11 +1677,6 @@ class _ExpenseDetailScreenState extends State<ExpenseDetailScreen> {
                 ),
               ),
             ],
-          ),
-          const SizedBox(height: 4),
-          Text(
-            'Kunci: ${payment.idempotencyKey}',
-            style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
           ),
           if (payment.notes != null && payment.notes!.isNotEmpty) ...[
             const SizedBox(height: 4),
