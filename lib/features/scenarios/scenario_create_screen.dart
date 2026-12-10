@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/reka_motion.dart';
 import '../organization/models/event_model.dart';
@@ -83,7 +84,7 @@ class _ScenarioCreateScreenState extends State<ScenarioCreateScreen> {
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
