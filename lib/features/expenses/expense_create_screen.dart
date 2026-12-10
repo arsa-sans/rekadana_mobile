@@ -4,10 +4,12 @@ import 'package:image_picker/image_picker.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/currency_input_field.dart';
 import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/shimmer_skeleton.dart';
 import '../organization/models/event_model.dart';
 import '../organization/models/organization_model.dart';
 import 'expense_service.dart';
@@ -17,12 +19,14 @@ class ExpenseCreateScreen extends StatefulWidget {
   final OrganizationModel organization;
   final EventModel event;
   final List<BudgetItemModel>? initialBudgetItems;
+  final ExpenseService? service;
 
   const ExpenseCreateScreen({
     super.key,
     required this.organization,
     required this.event,
     this.initialBudgetItems,
+    this.service,
   });
 
   @override
@@ -31,7 +35,7 @@ class ExpenseCreateScreen extends StatefulWidget {
 
 class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
   final _formKey = GlobalKey<FormState>();
-  final _expenseService = ExpenseService();
+  late final ExpenseService _expenseService;
   final _picker = ImagePicker();
 
   final _titleController = TextEditingController();
@@ -51,6 +55,7 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
   @override
   void initState() {
     super.initState();
+    _expenseService = widget.service ?? ExpenseService();
     if (widget.initialBudgetItems != null) {
       _budgetItems = widget.initialBudgetItems!;
       _isLoadingItems = false;
@@ -112,8 +117,8 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Tidak dapat mengakses kamera atau galeri: $e'),
+          const SnackBar(
+            content: Text('Tidak dapat mengakses kamera atau galeri saat ini.'),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
@@ -225,9 +230,13 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
           );
         } catch (uploadError) {
           if (!mounted) return;
+          final safeUploadError = ErrorSanitizer.friendlyMessage(
+            uploadError,
+            fallback: 'Berkas bukti gagal diunggah.',
+          );
           setState(() {
             _errorMessage =
-                'Pengajuan pengeluaran sudah tersimpan, tetapi unggah bukti gagal: $uploadError. '
+                'Pengajuan pengeluaran sudah tersimpan, tetapi unggah bukti gagal: $safeUploadError '
                 'Anda dapat mencoba unggah ulang bukti di bawah tanpa membuat pengajuan ganda.';
             _isSubmitting = false;
           });
@@ -246,7 +255,7 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(e);
         _isSubmitting = false;
       });
     }
@@ -475,10 +484,9 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                         const SizedBox(height: 6),
                         if (_isLoadingItems)
                           const Padding(
-                            padding: EdgeInsets.symmetric(vertical: 8.0),
-                            child: Text(
-                              'Memuat rincian pos anggaran...',
-                              style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+                            padding: EdgeInsets.symmetric(vertical: 4.0),
+                            child: DropdownFieldSkeleton(
+                              label: 'Memuat rincian pos anggaran...',
                             ),
                           )
                         else if (_budgetItems.isEmpty)
@@ -650,19 +658,24 @@ class _ExpenseCreateScreenState extends State<ExpenseCreateScreen> {
                   ),
                   const SizedBox(height: 24),
 
-                  if (_isSubmitting && _selectedImage != null && _uploadProgress > 0) ...[
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(2),
-                      child: LinearProgressIndicator(
-                        value: _uploadProgress,
-                        minHeight: 3,
-                        backgroundColor: AppColors.mint,
-                        valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
-                      ),
-                    ),
+                  if (_isSubmitting && _selectedImage != null) ...[
+                    if (_uploadProgress > 0)
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(2),
+                        child: LinearProgressIndicator(
+                          value: _uploadProgress,
+                          minHeight: 4,
+                          backgroundColor: AppColors.mint,
+                          valueColor: const AlwaysStoppedAnimation<Color>(AppColors.growth),
+                        ),
+                      )
+                    else
+                      const ShimmerBox(height: 4, borderRadius: 2),
                     const SizedBox(height: 8),
                     Text(
-                      'Mengunggah berkas bukti: ${(_uploadProgress * 100).toInt()}%',
+                      _uploadProgress > 0
+                          ? 'Mengunggah berkas bukti: ${(_uploadProgress * 100).toInt()}%'
+                          : 'Mempersiapkan unggahan bukti...',
                       textAlign: TextAlign.center,
                       style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                     ),
