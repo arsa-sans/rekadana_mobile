@@ -3,6 +3,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/utils/currency_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
 import '../../core/widgets/reka_motion.dart';
@@ -41,6 +42,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
   bool _isLoading = true;
   String? _errorMessage;
   String? _mutatingItemId;
+  String? _submittingScenarioId;
 
   @override
   void initState() {
@@ -69,7 +71,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(e);
         _isLoading = false;
       });
     }
@@ -87,6 +89,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
 
     if (confirmed != true) return;
 
+    setState(() => _submittingScenarioId = scenario.id);
     try {
       await _service.submitScenario(scenario.id);
       if (!mounted) return;
@@ -102,10 +105,12 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
+    } finally {
+      if (mounted) setState(() => _submittingScenarioId = null);
     }
   }
 
@@ -124,7 +129,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(e.toString()),
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -134,7 +139,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
   }
 
   Future<void> _openItemForm(ScenarioModel sc, {ScenarioItemModel? item}) async {
-    final res = await Navigator.of(context).push<bool>(
+    await Navigator.of(context).push<bool>(
       SmoothPageRoute(
         builder: (_) => ScenarioItemFormScreen(
           organization: widget.organization,
@@ -145,7 +150,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
         ),
       ),
     );
-    if (res == true) _fetchScenarios();
+    if (mounted) _fetchScenarios();
   }
 
   @override
@@ -170,7 +175,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
               ),
               tooltip: 'Buat Skenario Baru',
               onPressed: () async {
-                final res = await Navigator.of(context).push<bool>(
+                await Navigator.of(context).push<bool>(
                   SmoothPageRoute(
                     builder: (_) => ScenarioCreateScreen(
                       organization: widget.organization,
@@ -178,7 +183,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                     ),
                   ),
                 );
-                if (res == true) _fetchScenarios();
+                if (mounted) _fetchScenarios();
               },
             ),
         ],
@@ -196,8 +201,9 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
   Widget _buildBody() {
     if (_isLoading) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        children: const [ListCardSkeleton(itemCount: 2)],
+        children: const [ScenarioListSkeleton(itemCount: 2)],
       );
     }
 
@@ -216,7 +222,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
             'Buat hingga 3 skenario anggaran untuk membandingkan opsi biaya sebelum diajukan ke Bendahara.',
         actionLabel: 'Buat Skenario Pertama',
         onAction: () async {
-          final res = await Navigator.of(context).push<bool>(
+          await Navigator.of(context).push<bool>(
             SmoothPageRoute(
               builder: (_) => ScenarioCreateScreen(
                 organization: widget.organization,
@@ -224,7 +230,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
               ),
             ),
           );
-          if (res == true) _fetchScenarios();
+          if (mounted) _fetchScenarios();
         },
       );
     }
@@ -232,6 +238,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
     final availableFunds = double.tryParse(widget.event.availableFunds) ?? 0;
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16.0),
       children: [
         // Peringatan Resmi
@@ -552,8 +559,8 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                 icon: PhosphorIconsDuotone.clockCounterClockwise,
                 size: AppButtonSize.compact,
                 fullWidth: true,
-                onPressed: () {
-                  Navigator.of(context).push(
+                onPressed: () async {
+                  await Navigator.of(context).push(
                     SmoothPageRoute(
                       builder: (_) => BudgetVersionListScreen(
                         organization: widget.organization,
@@ -561,6 +568,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                       ),
                     ),
                   );
+                  if (mounted) _fetchScenarios();
                 },
               )
             else
@@ -581,6 +589,7 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                     size: AppButtonSize.compact,
                     backgroundColor: AppColors.forest,
                     fullWidth: stackButtons,
+                    isLoading: _submittingScenarioId == sc.id,
                     onPressed: sc.isDeficit
                         ? () {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -646,8 +655,12 @@ class _ScenarioListScreenState extends State<ScenarioListScreen> {
                 height: 36,
                 child: isBusy
                     ? const Padding(
-                        padding: EdgeInsets.all(8.0),
-                        child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.forest),
+                        padding: EdgeInsets.all(7.0),
+                        child: ShimmerBox(
+                          width: 22,
+                          height: 22,
+                          borderRadius: 4,
+                        ),
                       )
                     : Checkbox(
                         value: it.isIncluded,
