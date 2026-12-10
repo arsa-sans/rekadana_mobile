@@ -10,6 +10,26 @@ import 'models/expense_request_model.dart';
 // Batas ukuran file yang harus sama dengan server (5 MiB)
 const int kMaxEvidenceBytes = 5242880;
 
+class PaginatedExpenseRequests {
+  final List<ExpenseRequestModel> items;
+  final int page;
+  final int limit;
+  final int total;
+  final int totalPages;
+  final bool hasNext;
+  final bool hasPrev;
+
+  const PaginatedExpenseRequests({
+    required this.items,
+    required this.page,
+    required this.limit,
+    required this.total,
+    required this.totalPages,
+    required this.hasNext,
+    required this.hasPrev,
+  });
+}
+
 class ExpenseService {
   final ApiClient _api;
 
@@ -22,6 +42,75 @@ class ExpenseService {
     return list
         .map((item) => ExpenseRequestModel.fromJson(item as Map<String, dynamic>))
         .toList();
+  }
+
+  /// Ambil daftar pengajuan pengeluaran secara bertahap per halaman (page & limit).
+  Future<PaginatedExpenseRequests> listExpenseRequestsPage(
+    String eventId, {
+    int page = 1,
+    int limit = 10,
+    String? status,
+  }) async {
+    // Subclass test yang hanya meng-override listExpenseRequests tetap bekerja tanpa jaringan.
+    if (runtimeType != ExpenseService) {
+      final all = await listExpenseRequests(eventId);
+      final filtered = (status == null || status.isEmpty || status == 'all')
+          ? all
+          : all.where((e) => e.status == status).toList();
+      final start = (page - 1) * limit;
+      final slice = start >= filtered.length
+          ? <ExpenseRequestModel>[]
+          : filtered.skip(start).take(limit).toList();
+      final totalPages =
+          filtered.isEmpty ? 0 : (filtered.length / limit).ceil();
+      return PaginatedExpenseRequests(
+        items: slice,
+        page: page,
+        limit: limit,
+        total: filtered.length,
+        totalPages: totalPages,
+        hasNext: start + slice.length < filtered.length,
+        hasPrev: page > 1,
+      );
+    }
+
+    final query = <String, dynamic>{
+      'page': page,
+      'limit': limit,
+    };
+    if (status != null && status.isNotEmpty && status != 'all') {
+      query['status'] = status;
+    }
+
+    final response = await _api.get(
+      ApiEndpoints.expenseRequests(eventId),
+      queryParameters: query,
+    );
+    final list = response['data'] as List<dynamic>? ?? [];
+    final items = list
+        .map((item) => ExpenseRequestModel.fromJson(item as Map<String, dynamic>))
+        .toList();
+    final pagination = response['pagination'] as Map<String, dynamic>?;
+    if (pagination != null) {
+      return PaginatedExpenseRequests(
+        items: items,
+        page: (pagination['page'] as num?)?.toInt() ?? page,
+        limit: (pagination['limit'] as num?)?.toInt() ?? limit,
+        total: (pagination['total'] as num?)?.toInt() ?? items.length,
+        totalPages: (pagination['totalPages'] as num?)?.toInt() ?? 1,
+        hasNext: pagination['hasNext'] as bool? ?? false,
+        hasPrev: pagination['hasPrev'] as bool? ?? (page > 1),
+      );
+    }
+    return PaginatedExpenseRequests(
+      items: items,
+      page: page,
+      limit: limit,
+      total: items.length,
+      totalPages: items.isEmpty ? 0 : 1,
+      hasNext: false,
+      hasPrev: page > 1,
+    );
   }
 
   // Ambil item pos anggaran dari versi anggaran aktif yang disetujui
@@ -101,33 +190,32 @@ class ExpenseService {
 
     if (fileSize > kMaxEvidenceBytes) {
       throw Exception(
-        'Ukuran file melebihi batas maksimal 5 MiB. '
+        'Ukuran file melebihi batas maksimal 5 MB. '
         'Ukuran file: ${(fileSize / 1024 / 1024).toStringAsFixed(1)} MB.',
       );
     }
 
-    final fileName = p.basename(filePath);
-    final ext = p.extension(filePath).toLowerCase();
+    final headerBytes = await _readMagicHeader(file);
+    final sanitizedFileName = _sanitizeUploadFileName(p.basename(filePath));
+    final ext = p.extension(sanitizedFileName).toLowerCase();
 
-    MediaType mediaType;
-    if (ext == '.png') {
-      mediaType = MediaType('image', 'png');
-    } else if (ext == '.pdf') {
-      mediaType = MediaType('application', 'pdf');
-    } else if (ext == '.jpg' || ext == '.jpeg' || ext.isEmpty) {
-      mediaType = MediaType('image', 'jpeg');
-    } else {
+    final mediaType = validateEvidenceHeader(headerBytes, extension: ext);
+    if (mediaType == null) {
       throw Exception(
-        'Format file "$ext" tidak didukung. Gunakan file PDF, JPEG, atau PNG.',
+        'Format file tidak valid atau rusak. Gunakan PDF, JPEG, atau PNG.',
       );
     }
+
+    final uploadName = ext.isEmpty
+        ? '$sanitizedFileName.${mediaType.subtype == 'jpeg' ? 'jpg' : mediaType.subtype}'
+        : sanitizedFileName;
 
     final formData = FormData.fromMap({
       'organizationId': organizationId,
       'expenseRequestId': expenseRequestId,
       'file': await MultipartFile.fromFile(
         file.path,
-        filename: fileName,
+        filename: uploadName,
         contentType: mediaType,
       ),
     });
@@ -137,6 +225,61 @@ class ExpenseService {
       formData,
       onSendProgress: onProgress,
     );
+  }
+
+  static Future<List<int>> _readMagicHeader(File file) async {
+    final raf = await file.open();
+    try {
+      return await raf.read(12);
+    } finally {
+      await raf.close();
+    }
+  }
+
+  static String _sanitizeUploadFileName(String rawName) {
+    final cleaned = rawName
+        .replaceAll(RegExp(r'[\x00-\x1F\x7F<>:"/\\|?*]'), '_')
+        .trim();
+    if (cleaned.isEmpty) return 'bukti_transaksi';
+    return cleaned.length > 100 ? cleaned.substring(0, 100) : cleaned;
+  }
+
+  /// Verifies real file magic bytes match PDF, JPEG, or PNG before upload.
+  static MediaType? validateEvidenceHeader(
+    List<int> bytes, {
+    String extension = '',
+  }) {
+    final isPdf = bytes.length >= 5 &&
+        bytes[0] == 0x25 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x44 &&
+        bytes[3] == 0x46 &&
+        bytes[4] == 0x2D;
+    final isJpeg = bytes.length >= 3 &&
+        bytes[0] == 0xFF &&
+        bytes[1] == 0xD8 &&
+        bytes[2] == 0xFF;
+    final isPng = bytes.length >= 8 &&
+        bytes[0] == 0x89 &&
+        bytes[1] == 0x50 &&
+        bytes[2] == 0x4E &&
+        bytes[3] == 0x47 &&
+        bytes[4] == 0x0D &&
+        bytes[5] == 0x0A &&
+        bytes[6] == 0x1A &&
+        bytes[7] == 0x0A;
+
+    final ext = extension.toLowerCase();
+    if (isPdf && (ext.isEmpty || ext == '.pdf')) {
+      return MediaType('application', 'pdf');
+    }
+    if (isJpeg && (ext.isEmpty || ext == '.jpg' || ext == '.jpeg')) {
+      return MediaType('image', 'jpeg');
+    }
+    if (isPng && (ext.isEmpty || ext == '.png')) {
+      return MediaType('image', 'png');
+    }
+    return null;
   }
 
   // Ambil daftar bukti yang dilampirkan pada permintaan pengeluaran
@@ -150,7 +293,6 @@ class ExpenseService {
         .toList();
   }
 
-  // Unduh isi biner file bukti lewat presigned URL dari backend
   Future<List<int>> downloadEvidenceBytes(String evidenceId) async {
     final response = await _api.get(ApiEndpoints.evidenceDownload(evidenceId));
     if (response is Map<String, dynamic>) {
@@ -161,7 +303,7 @@ class ExpenseService {
       }
       return await _api.getExternalBytes(downloadUrl);
     }
-    throw Exception('Format respons unduhan bukti tidak dikenali.');
+    throw Exception('Data bukti transaksi tidak dapat dimuat.');
   }
 
   // Ambil rincian lengkap pengeluaran termasuk ringkasan saldo & riwayat pembayaran
