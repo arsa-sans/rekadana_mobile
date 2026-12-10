@@ -5,10 +5,11 @@ import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
 import '../../core/utils/currency_formatter.dart';
 import '../../core/utils/date_formatter.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/confirmation_dialog.dart';
-import '../../core/widgets/rejection_reason_dialog.dart';
 import '../../core/widgets/reka_motion.dart';
+import '../../core/widgets/rejection_reason_dialog.dart';
 import '../../core/widgets/shimmer_skeleton.dart';
 import '../../core/widgets/state_views.dart';
 import '../../core/widgets/status_badge.dart';
@@ -23,6 +24,7 @@ class BendaharaReviewScreen extends StatefulWidget {
   final EventModel event;
   final List<ExpenseRequestModel>? initialRequests;
   final int initialTabIndex;
+  final ExpenseService? service;
 
   const BendaharaReviewScreen({
     super.key,
@@ -30,64 +32,294 @@ class BendaharaReviewScreen extends StatefulWidget {
     required this.event,
     this.initialRequests,
     this.initialTabIndex = 0,
+    this.service,
   });
 
   @override
   State<BendaharaReviewScreen> createState() => _BendaharaReviewScreenState();
 }
 
-class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
-  final ExpenseService _expenseService = ExpenseService();
-  final SecureStorageService _storage = SecureStorageService();
+class _BendaharaReviewScreenState extends State<BendaharaReviewScreen>
+    with SingleTickerProviderStateMixin {
+  static const int _pageSize = 10;
 
-  List<ExpenseRequestModel> _allRequests = [];
-  bool _isLoading = true;
-  String? _errorMessage;
+  late final ExpenseService _expenseService;
+  final SecureStorageService _storage = SecureStorageService();
+  late final TabController _tabController;
+
+  final List<List<ExpenseRequestModel>> _tabItems = [[], [], []];
+  final List<bool> _tabLoaded = [false, false, false];
+  final List<bool> _tabLoading = [false, false, false];
+  final List<bool> _tabLoadingMore = [false, false, false];
+  final List<String?> _tabErrors = [null, null, null];
+  final List<int> _tabPages = [0, 0, 0];
+  final List<bool> _tabHasNext = [false, false, false];
+  final List<int> _tabTotals = [0, 0, 0];
+
+  int _approvedPage = 0;
+  bool _approvedHasNext = false;
+  int _partialPage = 0;
+  bool _partialHasNext = false;
+
   String? _currentUserId;
   bool _hasMutated = false;
+  String? _mutatingRequestId;
+  late int _lastActiveTabIndex;
 
   @override
   void initState() {
     super.initState();
+    _expenseService = widget.service ?? ExpenseService();
+    final initialTab = widget.initialTabIndex.clamp(0, 2);
+    _lastActiveTabIndex = initialTab;
+    _tabController = TabController(
+      length: 3,
+      vsync: this,
+      initialIndex: initialTab,
+    );
+    _tabController.addListener(_onTabChanged);
+
     if (widget.initialRequests != null) {
-      _allRequests = widget.initialRequests!;
-      _isLoading = false;
+      final all = widget.initialRequests!;
+      _tabItems[0] = all.where((r) => r.isPending).toList();
+      _tabItems[1] =
+          all.where((r) => r.isApproved || r.isPartiallyPaid).toList();
+      _tabItems[2] = all;
+      for (int i = 0; i < 3; i++) {
+        _tabLoaded[i] = true;
+        _tabTotals[i] = _tabItems[i].length;
+      }
     } else {
-      _loadUserAndData();
+      _loadUserAndInitialTab(initialTab);
     }
   }
 
-  Future<void> _loadUserAndData() async {
+  @override
+  void dispose() {
+    _tabController.removeListener(_onTabChanged);
+    _tabController.dispose();
+    super.dispose();
+  }
+
+  void _onTabChanged() {
+    final idx = _tabController.index;
+    if (_lastActiveTabIndex == idx) return;
+    _lastActiveTabIndex = idx;
+    if (!_tabLoading[idx]) {
+      _fetchTab(idx);
+    }
+  }
+
+  Future<void> _loadUserAndInitialTab(int initialTab) async {
     final user = await _storage.getUser();
     if (user != null) {
       _currentUserId = user['id'] as String?;
     }
-    _fetchRequests();
+    if (mounted) {
+      await _fetchTab(initialTab);
+    }
   }
 
-  Future<void> _fetchRequests() async {
+  Future<void> _fetchTab(int tabIndex) async {
+    if (widget.initialRequests != null) return;
     setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+      _tabLoading[tabIndex] = true;
+      _tabLoadingMore[tabIndex] = false;
+      _tabErrors[tabIndex] = null;
     });
 
     try {
-      final list = await _expenseService.listExpenseRequests(widget.event.id);
-      if (!mounted) return;
-      setState(() {
-        _allRequests = list;
-        _isLoading = false;
-      });
+      if (tabIndex == 0) {
+        final pageResult = await _expenseService.listExpenseRequestsPage(
+          widget.event.id,
+          page: 1,
+          limit: _pageSize,
+          status: 'submitted',
+        );
+        if (!mounted) return;
+        setState(() {
+          _tabItems[0] = pageResult.items;
+          _tabPages[0] = pageResult.page;
+          _tabHasNext[0] = pageResult.hasNext;
+          _tabTotals[0] = pageResult.total;
+          _tabLoaded[0] = true;
+          _tabLoading[0] = false;
+        });
+      } else if (tabIndex == 1) {
+        final results = await Future.wait([
+          _expenseService.listExpenseRequestsPage(
+            widget.event.id,
+            page: 1,
+            limit: _pageSize,
+            status: 'approved',
+          ),
+          _expenseService.listExpenseRequestsPage(
+            widget.event.id,
+            page: 1,
+            limit: _pageSize,
+            status: 'partially_paid',
+          ),
+        ]);
+        if (!mounted) return;
+        final approvedRes = results[0];
+        final partialRes = results[1];
+        final combined = _mergeUnique([], [
+          ...partialRes.items,
+          ...approvedRes.items,
+        ]);
+        setState(() {
+          _tabItems[1] = combined;
+          _approvedPage = approvedRes.page;
+          _approvedHasNext = approvedRes.hasNext;
+          _partialPage = partialRes.page;
+          _partialHasNext = partialRes.hasNext;
+          _tabHasNext[1] = _approvedHasNext || _partialHasNext;
+          _tabTotals[1] = approvedRes.total + partialRes.total;
+          _tabLoaded[1] = true;
+          _tabLoading[1] = false;
+        });
+      } else {
+        final pageResult = await _expenseService.listExpenseRequestsPage(
+          widget.event.id,
+          page: 1,
+          limit: _pageSize,
+        );
+        if (!mounted) return;
+        setState(() {
+          _tabItems[2] = pageResult.items;
+          _tabPages[2] = pageResult.page;
+          _tabHasNext[2] = pageResult.hasNext;
+          _tabTotals[2] = pageResult.total;
+          _tabLoaded[2] = true;
+          _tabLoading[2] = false;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
-        _isLoading = false;
+        _tabErrors[tabIndex] = ErrorSanitizer.friendlyMessage(e);
+        _tabLoading[tabIndex] = false;
       });
     }
   }
 
-  Future<void> _openDetail(ExpenseRequestModel request) async {
+  Future<void> _loadMoreTab(int tabIndex) async {
+    if (widget.initialRequests != null) return;
+    if (_tabLoading[tabIndex] ||
+        _tabLoadingMore[tabIndex] ||
+        !_tabHasNext[tabIndex]) {
+      return;
+    }
+
+    setState(() => _tabLoadingMore[tabIndex] = true);
+    try {
+      if (tabIndex == 0) {
+        final pageResult = await _expenseService.listExpenseRequestsPage(
+          widget.event.id,
+          page: _tabPages[0] + 1,
+          limit: _pageSize,
+          status: 'submitted',
+        );
+        if (!mounted) return;
+        setState(() {
+          _tabItems[0] = _mergeUnique(_tabItems[0], pageResult.items);
+          _tabPages[0] = pageResult.page;
+          _tabHasNext[0] = pageResult.hasNext;
+          _tabTotals[0] = pageResult.total;
+          _tabLoadingMore[0] = false;
+        });
+      } else if (tabIndex == 1) {
+        final futures = <Future<PaginatedExpenseRequests>>[];
+        if (_approvedHasNext) {
+          futures.add(
+            _expenseService.listExpenseRequestsPage(
+              widget.event.id,
+              page: _approvedPage + 1,
+              limit: _pageSize,
+              status: 'approved',
+            ),
+          );
+        }
+        if (_partialHasNext) {
+          futures.add(
+            _expenseService.listExpenseRequestsPage(
+              widget.event.id,
+              page: _partialPage + 1,
+              limit: _pageSize,
+              status: 'partially_paid',
+            ),
+          );
+        }
+        final results = await Future.wait(futures);
+        if (!mounted) return;
+
+        var merged = List<ExpenseRequestModel>.from(_tabItems[1]);
+        int cursor = 0;
+        if (_approvedHasNext) {
+          final res = results[cursor++];
+          _approvedPage = res.page;
+          _approvedHasNext = res.hasNext;
+          merged = _mergeUnique(merged, res.items);
+        }
+        if (_partialHasNext) {
+          final res = results[cursor];
+          _partialPage = res.page;
+          _partialHasNext = res.hasNext;
+          merged = _mergeUnique(merged, res.items);
+        }
+
+        setState(() {
+          _tabItems[1] = merged;
+          _tabHasNext[1] = _approvedHasNext || _partialHasNext;
+          _tabLoadingMore[1] = false;
+        });
+      } else {
+        final pageResult = await _expenseService.listExpenseRequestsPage(
+          widget.event.id,
+          page: _tabPages[2] + 1,
+          limit: _pageSize,
+        );
+        if (!mounted) return;
+        setState(() {
+          _tabItems[2] = _mergeUnique(_tabItems[2], pageResult.items);
+          _tabPages[2] = pageResult.page;
+          _tabHasNext[2] = pageResult.hasNext;
+          _tabTotals[2] = pageResult.total;
+          _tabLoadingMore[2] = false;
+        });
+      }
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _tabLoadingMore[tabIndex] = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(ErrorSanitizer.friendlyMessage(e)),
+          backgroundColor: AppColors.statusRejectedText,
+        ),
+      );
+    }
+  }
+
+  List<ExpenseRequestModel> _mergeUnique(
+    List<ExpenseRequestModel> base,
+    List<ExpenseRequestModel> incoming,
+  ) {
+    final seen = base.map((e) => e.id).toSet();
+    return [
+      ...base,
+      ...incoming.where((item) => seen.add(item.id)),
+    ];
+  }
+
+  void _invalidateOtherTabs(int activeTab) {
+    for (int i = 0; i < 3; i++) {
+      if (i != activeTab) {
+        _tabLoaded[i] = false;
+      }
+    }
+  }
+
+  Future<void> _openDetail(ExpenseRequestModel request, int tabIndex) async {
     final changed = await Navigator.of(context).push<bool>(
       SmoothPageRoute(
         builder: (_) => ExpenseDetailScreen(
@@ -98,7 +330,10 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     );
     if (changed == true) {
       _hasMutated = true;
-      _fetchRequests();
+      _invalidateOtherTabs(tabIndex);
+    }
+    if (mounted) {
+      _fetchTab(tabIndex);
     }
   }
 
@@ -106,7 +341,9 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     if (request.requestedBy != null && request.requestedBy == _currentUserId) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Prinsip pemisahan tugas: Anda tidak diizinkan menyetujui pengajuan Anda sendiri.'),
+          content: Text(
+            'Prinsip pemisahan tugas: Anda tidak diizinkan menyetujui pengajuan Anda sendiri.',
+          ),
           backgroundColor: AppColors.statusRejectedText,
         ),
       );
@@ -123,25 +360,31 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     );
 
     if (confirmed == true) {
+      setState(() => _mutatingRequestId = request.id);
       try {
         await _expenseService.approveExpense(request.id);
         _hasMutated = true;
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Pengeluaran "${request.title}" disetujui. Anda bisa langsung mencatat pembayarannya di tab Siap Bayar.'),
+            content: Text(
+              'Pengeluaran "${request.title}" disetujui. Anda bisa langsung mencatat pembayarannya di tab Siap Bayar.',
+            ),
             backgroundColor: AppColors.statusApprovedText,
           ),
         );
-        _fetchRequests();
+        _invalidateOtherTabs(0);
+        await _fetchTab(0);
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(ErrorSanitizer.friendlyMessage(e)),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
+      } finally {
+        if (mounted) setState(() => _mutatingRequestId = null);
       }
     }
   }
@@ -150,184 +393,216 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     final reason = await RejectionReasonDialog.show(
       context,
       title: 'Tolak Permintaan Pengeluaran',
-      message: 'Masukkan alasan penolakan untuk "${request.title}" sebagai catatan audit resmi.',
+      message:
+          'Masukkan alasan penolakan untuk "${request.title}" sebagai catatan audit resmi.',
     );
 
     if (reason != null && reason.trim().isNotEmpty) {
+      setState(() => _mutatingRequestId = request.id);
       try {
         await _expenseService.rejectExpense(request.id, reason: reason);
         _hasMutated = true;
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Permintaan "${request.title}" telah ditolak dengan alasan tercatat.'),
+            content: Text(
+              'Permintaan "${request.title}" telah ditolak dengan alasan tercatat.',
+            ),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
-        _fetchRequests();
+        _invalidateOtherTabs(0);
+        await _fetchTab(0);
       } catch (e) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(e.toString()),
+            content: Text(ErrorSanitizer.friendlyMessage(e)),
             backgroundColor: AppColors.statusRejectedText,
           ),
         );
+      } finally {
+        if (mounted) setState(() => _mutatingRequestId = null);
       }
     }
   }
 
+  String _tabLabel(String title, int tabIndex) {
+    if (!_tabLoaded[tabIndex]) return title;
+    return '$title (${_tabTotals[tabIndex]})';
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pendingList = _allRequests.where((r) => r.isPending).toList();
-    final readyToPayList = _allRequests
-        .where((r) => r.isApproved || r.isPartiallyPaid)
-        .toList();
-
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
         Navigator.of(context).pop(_hasMutated);
       },
-      child: DefaultTabController(
-        length: 3,
-        initialIndex: widget.initialTabIndex.clamp(0, 2),
-        child: Scaffold(
-          backgroundColor: AppColors.cloud,
-          appBar: AppBar(
-            title: const Text('Review & Pencairan Kas'),
-            leading: IconButton(
-              icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft),
-              tooltip: 'Kembali',
-              onPressed: () => Navigator.of(context).pop(_hasMutated),
-            ),
-            bottom: TabBar(
-              labelColor: AppColors.forest,
-              unselectedLabelColor: AppColors.textSecondary,
-              indicatorColor: AppColors.growth,
-              tabs: [
-                Tab(
-                  text: _isLoading
-                      ? 'Menunggu'
-                      : 'Menunggu (${pendingList.length})',
-                ),
-                Tab(
-                  text: _isLoading
-                      ? 'Siap Bayar'
-                      : 'Siap Bayar (${readyToPayList.length})',
-                ),
-                Tab(
-                  text: _isLoading
-                      ? 'Riwayat'
-                      : 'Riwayat (${_allRequests.length})',
-                ),
-              ],
-            ),
+      child: Scaffold(
+        backgroundColor: AppColors.cloud,
+        appBar: AppBar(
+          title: const Text('Review & Pencairan Kas'),
+          leading: IconButton(
+            icon: const PhosphorIcon(PhosphorIconsRegular.arrowLeft),
+            tooltip: 'Kembali',
+            onPressed: () => Navigator.of(context).pop(_hasMutated),
           ),
-          body: SafeArea(
-            child: RefreshIndicator(
-              onRefresh: _fetchRequests,
-              color: AppColors.forest,
-              child: _buildBody(pendingList, readyToPayList),
-            ),
+          bottom: TabBar(
+            controller: _tabController,
+            labelColor: AppColors.forest,
+            unselectedLabelColor: AppColors.textSecondary,
+            indicatorColor: AppColors.growth,
+            tabs: [
+              Tab(text: _tabLabel('Menunggu', 0)),
+              Tab(text: _tabLabel('Siap Bayar', 1)),
+              Tab(text: _tabLabel('Riwayat', 2)),
+            ],
+          ),
+        ),
+        body: SafeArea(
+          child: TabBarView(
+            controller: _tabController,
+            children: [
+              _buildTabContent(0),
+              _buildTabContent(1),
+              _buildTabContent(2),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildBody(
-    List<ExpenseRequestModel> pendingList,
-    List<ExpenseRequestModel> readyToPayList,
-  ) {
-    if (_isLoading) {
-      return const SingleChildScrollView(
-        padding: EdgeInsets.all(16),
-        child: ListCardSkeleton(itemCount: 3),
+  Widget _buildTabContent(int tabIndex) {
+    final isLoading = _tabLoading[tabIndex];
+    final isLoadingMore = _tabLoadingMore[tabIndex];
+    final errorMessage = _tabErrors[tabIndex];
+    final items = _tabItems[tabIndex];
+    final hasNext = _tabHasNext[tabIndex];
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: (notification) {
+        if (hasNext &&
+            !isLoadingMore &&
+            notification.metrics.pixels >=
+                notification.metrics.maxScrollExtent - 180) {
+          _loadMoreTab(tabIndex);
+        }
+        return false;
+      },
+      child: RefreshIndicator(
+        onRefresh: () => _fetchTab(tabIndex),
+        color: AppColors.forest,
+        child: _buildTabBody(
+          tabIndex: tabIndex,
+          isLoading: isLoading,
+          isLoadingMore: isLoadingMore,
+          errorMessage: errorMessage,
+          items: items,
+          hasNext: hasNext,
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTabBody({
+    required int tabIndex,
+    required bool isLoading,
+    required bool isLoadingMore,
+    required String? errorMessage,
+    required List<ExpenseRequestModel> items,
+    required bool hasNext,
+  }) {
+    if (isLoading || !_tabLoaded[tabIndex]) {
+      return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(16),
+        children: const [BendaharaReviewSkeleton(itemCount: 3)],
       );
     }
 
-    if (_errorMessage != null) {
+    if (errorMessage != null) {
       return ErrorStateView(
-        message: _errorMessage!,
-        onRetry: _fetchRequests,
+        message: errorMessage,
+        onRetry: () => _fetchTab(tabIndex),
       );
     }
 
-    return TabBarView(
-      children: [
-        _buildPendingTab(pendingList),
-        _buildPayableTab(readyToPayList),
-        _buildAllTab(_allRequests),
-      ],
-    );
-  }
-
-  Widget _buildPendingTab(List<ExpenseRequestModel> pendingList) {
-    if (pendingList.isEmpty) {
-      return const EmptyStateView(
-        icon: PhosphorIconsDuotone.sealCheck,
-        title: 'Semua Pengajuan Telah Direview',
-        description: 'Tidak ada pengajuan kebutuhan lapangan yang sedang menunggu persetujuan.',
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16.0),
-      itemCount: pendingList.length,
-      itemBuilder: (ctx, index) => StaggeredEntrance(
-        index: index,
-        child: _buildReviewCard(pendingList[index]),
-      ),
-    );
-  }
-
-  Widget _buildPayableTab(List<ExpenseRequestModel> payableList) {
-    if (payableList.isEmpty) {
-      return const EmptyStateView(
-        icon: PhosphorIconsDuotone.moneyWavy,
-        title: 'Tidak Ada Tagihan Menunggu Pencairan',
-        description: 'Pengeluaran yang sudah disetujui dan belum lunas akan muncul di sini.',
-      );
+    if (items.isEmpty) {
+      return switch (tabIndex) {
+        0 => const EmptyStateView(
+            icon: PhosphorIconsDuotone.sealCheck,
+            title: 'Semua Pengajuan Telah Direview',
+            description:
+                'Tidak ada pengajuan kebutuhan lapangan yang sedang menunggu persetujuan.',
+          ),
+        1 => const EmptyStateView(
+            icon: PhosphorIconsDuotone.moneyWavy,
+            title: 'Tidak Ada Tagihan Menunggu Pencairan',
+            description:
+                'Pengeluaran yang sudah disetujui dan belum lunas akan muncul di sini.',
+          ),
+        _ => const EmptyStateView(
+            icon: PhosphorIconsDuotone.receipt,
+            title: 'Belum Ada Riwayat',
+            description:
+                'Belum ada transaksi pengeluaran yang tercatat untuk kegiatan ini.',
+          ),
+      };
     }
 
     return ListView.builder(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16.0),
-      itemCount: payableList.length,
-      itemBuilder: (ctx, index) => StaggeredEntrance(
-        index: index,
-        child: _buildPayableCard(payableList[index]),
-      ),
-    );
-  }
+      itemCount: items.length + (hasNext || isLoadingMore ? 1 : 0),
+      itemBuilder: (ctx, index) {
+        if (index >= items.length) {
+          if (isLoadingMore) {
+            return const ListCardSkeleton(
+              itemCount: 2,
+              semanticLabel: 'Memuat data tambahan...',
+            );
+          }
+          return Column(
+            children: [
+              Text(
+                'Menampilkan ${items.length} dari ${_tabTotals[tabIndex]} data',
+                style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+              ),
+              const SizedBox(height: 8),
+              AppButton.ghost(
+                label: 'Muat Data Lainnya',
+                icon: PhosphorIconsRegular.arrowDown,
+                size: AppButtonSize.compact,
+                onPressed: () => _loadMoreTab(tabIndex),
+              ),
+            ],
+          );
+        }
 
-  Widget _buildAllTab(List<ExpenseRequestModel> allList) {
-    if (allList.isEmpty) {
-      return const EmptyStateView(
-        icon: PhosphorIconsDuotone.receipt,
-        title: 'Belum Ada Riwayat',
-        description: 'Belum ada transaksi pengeluaran yang tercatat untuk kegiatan ini.',
-      );
-    }
-
-    return ListView.builder(
-      padding: const EdgeInsets.all(16.0),
-      itemCount: allList.length,
-      itemBuilder: (ctx, index) => StaggeredEntrance(
-        index: index,
-        child: _buildHistoryCard(allList[index]),
-      ),
+        final request = items[index];
+        return StaggeredEntrance(
+          index: index,
+          child: switch (tabIndex) {
+            0 => _buildReviewCard(request),
+            1 => _buildPayableCard(request),
+            _ => _buildHistoryCard(request),
+          },
+        );
+      },
     );
   }
 
   Widget _buildReviewCard(ExpenseRequestModel request) {
     final isSelfSubmission = request.requestedBy == _currentUserId;
+    final isMutating = _mutatingRequestId == request.id;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
       child: InkWell(
-        onTap: () => _openDetail(request),
+        onTap: () => _openDetail(request, 0),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.all(16.0),
@@ -418,7 +693,11 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                   const Expanded(
                     child: Text(
                       'Ketuk kartu untuk memeriksa lampiran nota dan rincian',
-                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.forest),
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.forest,
+                      ),
                     ),
                   ),
                   const PhosphorIcon(
@@ -465,7 +744,10 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                       label: 'Tolak',
                       foregroundColor: AppColors.statusRejectedText,
                       borderColor: AppColors.statusRejectedText,
-                      onPressed: isSelfSubmission ? null : () => _handleReject(request),
+                      isLoading: isMutating,
+                      onPressed: (isSelfSubmission || isMutating)
+                          ? null
+                          : () => _handleReject(request),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -474,7 +756,10 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                       label: 'Setujui',
                       backgroundColor: AppColors.statusApprovedText,
                       foregroundColor: AppColors.onPrimary,
-                      onPressed: isSelfSubmission ? null : () => _handleApprove(request),
+                      isLoading: isMutating,
+                      onPressed: (isSelfSubmission || isMutating)
+                          ? null
+                          : () => _handleApprove(request),
                     ),
                   ),
                 ],
@@ -490,7 +775,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        onTap: () => _openDetail(request),
+        onTap: () => _openDetail(request, 1),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.all(16.0),
@@ -502,8 +787,13 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                 children: [
                   StatusBadge(status: request.status),
                   Text(
-                    CurrencyFormatter.format(request.approvedAmount ?? request.requestedAmount),
-                    style: AppTheme.moneyLargeStyle.copyWith(fontSize: 16, color: AppColors.forest),
+                    CurrencyFormatter.format(
+                      request.approvedAmount ?? request.requestedAmount,
+                    ),
+                    style: AppTheme.moneyLargeStyle.copyWith(
+                      fontSize: 16,
+                      color: AppColors.forest,
+                    ),
                   ),
                 ],
               ),
@@ -529,7 +819,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
                 icon: PhosphorIconsDuotone.moneyWavy,
                 size: AppButtonSize.compact,
                 fullWidth: true,
-                onPressed: () => _openDetail(request),
+                onPressed: () => _openDetail(request, 1),
               ),
             ],
           ),
@@ -542,7 +832,7 @@ class _BendaharaReviewScreenState extends State<BendaharaReviewScreen> {
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
       child: InkWell(
-        onTap: () => _openDetail(request),
+        onTap: () => _openDetail(request, 2),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
           padding: const EdgeInsets.all(16.0),
