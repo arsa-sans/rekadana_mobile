@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
-import '../../core/storage/secure_storage_service.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/app_text_field.dart';
-import '../../core/widgets/architectural_pattern.dart';
-import '../../core/widgets/reka_motion.dart';
-import '../../core/widgets/server_config_dialog.dart';
 import '../dashboard/main_shell_screen.dart';
 import 'auth_service.dart';
 import 'register_screen.dart';
@@ -24,7 +22,6 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _authService = AuthService();
-  final _storage = SecureStorageService();
 
   bool _isLoading = false;
   bool _obscurePassword = true;
@@ -38,8 +35,10 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (_isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
+    FocusScope.of(context).unfocus();
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -50,15 +49,19 @@ class _LoginScreenState extends State<LoginScreen> {
         email: _emailController.text,
         password: _passwordController.text,
       );
+      TextInput.finishAutofillContext();
 
       if (!mounted) return;
       Navigator.of(context).pushReplacement(
-        SmoothPageRoute(builder: (_) => const MainShellScreen()),
+        MaterialPageRoute(builder: (_) => const MainShellScreen()),
       );
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(
+          e,
+          fallback: 'Gagal masuk. Periksa email, kata sandi, dan koneksi internet Anda.',
+        );
       });
     } finally {
       if (mounted) {
@@ -69,329 +72,266 @@ class _LoginScreenState extends State<LoginScreen> {
     }
   }
 
-  Future<void> _showServerConfigDialog() async {
-    final currentUrl = await _storage.getBaseUrl();
-    if (!mounted) return;
-
-    final savedUrl = await ServerConfigDialog.show(
-      context,
-      storage: _storage,
-      initialUrl: currentUrl,
-    );
-
-    if (savedUrl != null && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Alamat server disimpan: $savedUrl'),
-          backgroundColor: AppColors.forest,
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.cloud,
+      backgroundColor: AppColors.surface,
       body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 16.0),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 440),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    StaggeredEntrance(
-                      index: 0,
-                      child: ForestDiagonalBackground(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  Container(
-                                    width: 48,
-                                    height: 48,
-                                    padding: const EdgeInsets.all(6),
-                                    decoration: BoxDecoration(
-                                      color: AppColors.surface,
-                                      borderRadius: BorderRadius.circular(10),
-                                    ),
-                                    child: Image.asset(
-                                      'assets/logo.png',
-                                      fit: BoxFit.contain,
-                                      semanticLabel: 'RekaDana',
-                                    ),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            return SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 24),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight: constraints.maxHeight - 52,
+                ),
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 420),
+                    child: AutofillGroup(
+                      child: Form(
+                        key: _formKey,
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              children: [
+                                Container(
+                                  width: 44,
+                                  height: 44,
+                                  padding: const EdgeInsets.all(6),
+                                  decoration: BoxDecoration(
+                                    color: AppColors.mintSoft,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: AppColors.border),
                                   ),
-                                  IconButton(
-                                    icon: const PhosphorIcon(
-                                      PhosphorIconsRegular.gearSix,
-                                      color: AppColors.mint,
-                                      size: 22,
-                                    ),
-                                    tooltip: 'Pengaturan Server',
-                                    onPressed: _showServerConfigDialog,
-                                    style: IconButton.styleFrom(
-                                      backgroundColor:
-                                          Colors.white.withValues(alpha: 0.1),
-                                      minimumSize: const Size(44, 44),
-                                    ),
+                                  child: Image.asset(
+                                    'assets/logo.png',
+                                    fit: BoxFit.contain,
+                                    semanticLabel: 'RekaDana',
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 18),
-                              const Text(
-                                'RekaDana Mobile',
-                                style: TextStyle(
-                                  fontSize: 22,
-                                  fontWeight: FontWeight.w800,
-                                  color: AppColors.onPrimary,
-                                  letterSpacing: -0.4,
                                 ),
-                              ),
-                              const SizedBox(height: 6),
-                              const Text(
-                                'Kelola anggaran kegiatan sekolah, pengajuan pengeluaran, dan persetujuan kas dalam satu alur rapi.',
-                                style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w400,
-                                  color: AppColors.mint,
-                                  height: 1.45,
+                                const SizedBox(width: 12),
+                                const Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'RekaDana',
+                                        style: TextStyle(
+                                          fontSize: 18,
+                                          fontWeight: FontWeight.w800,
+                                          color: AppColors.forest,
+                                          letterSpacing: -0.3,
+                                        ),
+                                      ),
+                                      Text(
+                                        'Anggaran & Kas Kegiatan',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: AppColors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
+                              ],
+                            ),
+                            const SizedBox(height: 28),
+                            const Text(
+                              'Masuk ke Akun',
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w800,
+                                color: AppColors.textPrimary,
+                                letterSpacing: -0.5,
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 16),
+                            ),
+                            const SizedBox(height: 6),
+                            const Text(
+                              'Gunakan email dan kata sandi panitia atau bendahara organisasi Anda.',
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: AppColors.textSecondary,
+                                height: 1.4,
+                              ),
+                            ),
+                            const SizedBox(height: 24),
 
-                    StaggeredEntrance(
-                      index: 1,
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(20),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              const Text(
-                                'Masuk ke Ruang Kerja',
-                                style: TextStyle(
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w700,
-                                  color: AppColors.forest,
-                                ),
+                            if (_errorMessage != null) ...[
+                              _AuthBanner(
+                                isError: true,
+                                message: _errorMessage!,
                               ),
-                              const SizedBox(height: 4),
-                              const Text(
-                                'Gunakan akun panitia atau bendahara organisasi Anda.',
-                                style: TextStyle(
-                                  fontSize: 13,
+                              const SizedBox(height: 16),
+                            ] else if (widget.sessionExpiredMessage != null) ...[
+                              _AuthBanner(
+                                isError: false,
+                                message: widget.sessionExpiredMessage!,
+                              ),
+                              const SizedBox(height: 16),
+                            ],
+
+                            AppTextField(
+                              controller: _emailController,
+                              label: 'Email',
+                              hint: 'nama@organisasi.id',
+                              keyboardType: TextInputType.emailAddress,
+                              textInputAction: TextInputAction.next,
+                              autofillHints: const [AutofillHints.email],
+                              maxLength: 254,
+                              prefixIcon: const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: PhosphorIcon(
+                                  PhosphorIconsRegular.envelopeSimple,
+                                  size: 20,
                                   color: AppColors.textSecondary,
                                 ),
                               ),
-                              const SizedBox(height: 20),
+                              validator: (value) {
+                                final v = value?.trim() ?? '';
+                                if (v.isEmpty) return 'Email wajib diisi.';
+                                if (!v.contains('@') || !v.contains('.')) {
+                                  return 'Format email tidak valid.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 16),
 
-                              if (_errorMessage != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.statusRejectedBg,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: AppColors.statusRejectedBorder,
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const PhosphorIcon(
-                                        PhosphorIconsBold.warningCircle,
-                                        size: 18,
-                                        color: AppColors.statusRejectedText,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          _errorMessage!,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            color: AppColors.statusRejectedText,
-                                            height: 1.35,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                            AppTextField(
+                              controller: _passwordController,
+                              label: 'Kata Sandi',
+                              hint: 'Masukkan kata sandi',
+                              obscureText: _obscurePassword,
+                              textInputAction: TextInputAction.done,
+                              autofillHints: const [AutofillHints.password],
+                              maxLength: 128,
+                              onFieldSubmitted: (_) => _handleLogin(),
+                              prefixIcon: const Padding(
+                                padding: EdgeInsets.all(12),
+                                child: PhosphorIcon(
+                                  PhosphorIconsRegular.lockKey,
+                                  size: 20,
+                                  color: AppColors.textSecondary,
                                 ),
-                                const SizedBox(height: 16),
-                              ] else if (widget.sessionExpiredMessage != null) ...[
-                                Container(
-                                  padding: const EdgeInsets.all(12),
-                                  decoration: BoxDecoration(
-                                    color: AppColors.mint,
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: AppColors.border,
-                                      width: 1,
-                                    ),
-                                  ),
-                                  child: Row(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      const PhosphorIcon(
-                                        PhosphorIconsDuotone.info,
-                                        size: 18,
-                                        color: AppColors.forest,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          widget.sessionExpiredMessage!,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            color: AppColors.forest,
-                                            height: 1.35,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                              ),
+                              suffixIcon: IconButton(
+                                icon: PhosphorIcon(
+                                  _obscurePassword
+                                      ? PhosphorIconsRegular.eye
+                                      : PhosphorIconsRegular.eyeSlash,
+                                  size: 20,
+                                  color: AppColors.textSecondary,
                                 ),
-                                const SizedBox(height: 16),
-                              ],
-
-                              AppTextField(
-                                controller: _emailController,
-                                label: 'Alamat Email',
-                                hint: 'nama@organisasi.id',
-                                keyboardType: TextInputType.emailAddress,
-                                prefixIcon: const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: PhosphorIcon(
-                                    PhosphorIconsDuotone.envelopeSimple,
-                                    size: 20,
-                                    color: AppColors.forest,
-                                    duotoneSecondaryColor: AppColors.growth,
-                                  ),
-                                ),
-                                validator: (value) {
-                                  if (value == null || value.trim().isEmpty) {
-                                    return 'Alamat email wajib diisi.';
-                                  }
-                                  if (!value.contains('@') || !value.contains('.')) {
-                                    return 'Format alamat email tidak valid.';
-                                  }
-                                  return null;
+                                tooltip: _obscurePassword
+                                    ? 'Tampilkan kata sandi'
+                                    : 'Sembunyikan kata sandi',
+                                onPressed: () {
+                                  setState(() {
+                                    _obscurePassword = !_obscurePassword;
+                                  });
                                 },
                               ),
-                              const SizedBox(height: 16),
+                              validator: (value) {
+                                if (value == null || value.isEmpty) {
+                                  return 'Kata sandi wajib diisi.';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 24),
 
-                              AppTextField(
-                                controller: _passwordController,
-                                label: 'Kata Sandi',
-                                hint: 'Masukkan kata sandi akun',
-                                obscureText: _obscurePassword,
-                                prefixIcon: const Padding(
-                                  padding: EdgeInsets.all(12),
-                                  child: PhosphorIcon(
-                                    PhosphorIconsDuotone.lockKey,
-                                    size: 20,
-                                    color: AppColors.forest,
-                                    duotoneSecondaryColor: AppColors.growth,
-                                  ),
-                                ),
-                                suffixIcon: IconButton(
-                                  icon: PhosphorIcon(
-                                    _obscurePassword
-                                        ? PhosphorIconsRegular.eye
-                                        : PhosphorIconsRegular.eyeSlash,
-                                    size: 20,
+                            AppButton(
+                              label: 'Masuk',
+                              isLoading: _isLoading,
+                              onPressed: _handleLogin,
+                            ),
+                            const SizedBox(height: 20),
+
+                            Wrap(
+                              alignment: WrapAlignment.center,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                const Text(
+                                  'Belum punya akun?',
+                                  style: TextStyle(
+                                    fontSize: 13,
                                     color: AppColors.textSecondary,
                                   ),
-                                  tooltip: _obscurePassword
-                                      ? 'Tampilkan kata sandi'
-                                      : 'Sembunyikan kata sandi',
-                                  onPressed: () {
-                                    setState(() {
-                                      _obscurePassword = !_obscurePassword;
-                                    });
-                                  },
                                 ),
-                                validator: (value) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'Kata sandi wajib diisi.';
-                                  }
-                                  return null;
-                                },
-                              ),
-                              const SizedBox(height: 22),
-
-                              AppButton(
-                                label: 'Masuk ke Akun',
-                                icon: PhosphorIconsBold.signIn,
-                                isLoading: _isLoading,
-                                onPressed: _handleLogin,
-                              ),
-                            ],
-                          ),
+                                TextButton(
+                                  onPressed: () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute(
+                                        builder: (_) => const RegisterScreen(),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text(
+                                    'Daftar akun baru',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                     ),
-                    const SizedBox(height: 14),
-
-                    StaggeredEntrance(
-                      index: 2,
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          const Text(
-                            'Belum memiliki akun? ',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: AppColors.textSecondary,
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () {
-                              Navigator.of(context).push(
-                                SmoothPageRoute(
-                                  builder: (_) => const RegisterScreen(),
-                                ),
-                              );
-                            },
-                            style: TextButton.styleFrom(
-                              padding: const EdgeInsets.symmetric(horizontal: 6),
-                              minimumSize: const Size(44, 44),
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                              foregroundColor: AppColors.forest,
-                            ),
-                            child: const Text(
-                              'Daftar akun baru',
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: AppColors.forest,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _AuthBanner extends StatelessWidget {
+  final bool isError;
+  final String message;
+
+  const _AuthBanner({
+    required this.isError,
+    required this.message,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = isError ? AppColors.statusRejectedBg : AppColors.mint;
+    final border = isError ? AppColors.statusRejectedBorder : AppColors.border;
+    final fg = isError ? AppColors.statusRejectedText : AppColors.forest;
+    final icon = isError
+        ? PhosphorIconsBold.warningCircle
+        : PhosphorIconsRegular.info;
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          PhosphorIcon(icon, size: 18, color: fg),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              message,
+              style: TextStyle(fontSize: 13, color: fg, height: 1.35),
             ),
           ),
-        ),
+        ],
       ),
     );
   }
