@@ -3,6 +3,7 @@ import 'package:phosphoricons_flutter/phosphoricons_flutter.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/constants/app_theme.dart';
 import '../../core/storage/secure_storage_service.dart';
+import '../../core/utils/error_sanitizer.dart';
 import '../../core/widgets/app_button.dart';
 import '../../core/widgets/architectural_pattern.dart';
 import '../../core/widgets/confirmation_dialog.dart';
@@ -80,7 +81,7 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _errorMessage = e.toString();
+        _errorMessage = ErrorSanitizer.friendlyMessage(e);
         _isLoading = false;
       });
     }
@@ -185,8 +186,9 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
   Widget _buildBody() {
     if (_isLoading) {
       return ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
-        children: const [ListCardSkeleton(itemCount: 3)],
+        children: const [OrgSelectionSkeleton()],
       );
     }
 
@@ -200,6 +202,7 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     if (_organizations == null || _organizations!.isEmpty) {
       return Center(
         child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(24),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -228,6 +231,7 @@ class _OrgSelectionScreenState extends State<OrgSelectionScreen> {
     final displayName = _userName.trim().isEmpty ? 'Pengguna' : _userName.trim();
 
     return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 16.0),
       children: [
         StaggeredEntrance(
